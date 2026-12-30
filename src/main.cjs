@@ -13,7 +13,8 @@ app.whenReady().then(()=>{
   protocol.handle('app',req=>{
     const file=path.normalize(path.join(ROOT,decodeURIComponent(new URL(req.url).pathname)));
     return file.startsWith(ROOT+path.sep)?net.fetch(pathToFileURL(file).href):new Response('',{status:403})});
-  const ok=new Set(['midi','media','fullscreen','speaker-selection']),own=u=>String(u||'').startsWith('app://klavier');
+  // Chromium fragt für jeden MIDI-Zugriff „midiSysex“ ab, auch ohne SysEx.
+  const ok=new Set(['midi','midiSysex','media','fullscreen','speaker-selection']),own=u=>String(u||'').startsWith('app://klavier');
   session.defaultSession.setPermissionRequestHandler((wc,perm,cb)=>cb(ok.has(perm)&&own(wc.getURL())));
   session.defaultSession.setPermissionCheckHandler((wc,perm,origin)=>ok.has(perm)&&own(origin));
   win=new BrowserWindow({width:1440,height:900,minWidth:900,minHeight:600,backgroundColor:'#10181c',autoHideMenuBar:true,show:false,

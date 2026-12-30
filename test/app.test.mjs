@@ -9,6 +9,8 @@ const shot=n=>p.screenshot({path:path.join(out,n+'.png')}),ok=m=>console.log('ok
 try{
   await p.waitForFunction(()=>window.kr);await p.waitForTimeout(500);await shot('1-start');
   console.log('Version',await p.evaluate(()=>host.version()));
+  const m=await p.evaluate(()=>navigator.requestMIDIAccess().then(m=>'frei, Eingänge: '+m.inputs.size,e=>e.name));
+  if(process.platform==='win32')assert.match(m,/^frei/);else assert.notEqual(m,'NotAllowedError');ok('MIDI-Zugriff '+m); // unter Linux fehlt oft nur das MIDI-System
   // Aufnahme mit Originalton
   await p.click('#setbtn');await p.waitForFunction(()=>document.querySelectorAll('#audioin option').length>1);
   await p.selectOption('#audioin',{index:1});await p.waitForFunction(()=>kr.capture.ring.length>20);await p.waitForTimeout(600);await shot('2-einstellungen');await p.click('#settings .main');

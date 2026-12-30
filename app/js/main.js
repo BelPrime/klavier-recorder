@@ -80,7 +80,7 @@ async function stopRec(){clearInterval(rec.timer);const had=rec.state==='on',r=h
 
 /* ---------- MIDI-Geräte ---------- */
 let midi=null,current=null;
-async function connect(){try{midi=await navigator.requestMIDIAccess()}catch{return toast('Windows stellt gerade kein MIDI bereit. Starte das Programm neu.')}midi.onstatechange=ports;ports()}
+async function connect(){try{midi=await navigator.requestMIDIAccess()}catch(e){console.warn('MIDI',e);return toast('Der Zugriff auf MIDI hat nicht geklappt ('+e.name+').','Erneut versuchen',connect)}midi.onstatechange=ports;ports()}
 function ports(){
   const ins=[...midi.inputs.values()].filter(p=>p.state==='connected'),want=ins.find(p=>p.id===current?.id)||ins.find(p=>p.name===pref('eingang'))||ins.find(p=>!/through|loop/i.test(p.name))||ins[0]||null;
   $('input').replaceChildren(...(ins.length?ins.map(p=>new Option(p.name||'MIDI-Gerät',p.id,false,p===want)):[new Option('Kein Gerät gefunden','')]));$('input').disabled=!ins.length;
