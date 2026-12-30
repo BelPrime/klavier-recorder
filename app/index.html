@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob:; worker-src 'self' blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob:; font-src 'self' data:; worker-src 'self' blob:">
 <title>Klavier-Recorder</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -18,7 +18,9 @@
 <header>
   <button id="side" aria-label="Seitenleiste ein- oder ausblenden" title="Seitenleiste ein- oder ausblenden">☰</button>
   <input id="name" aria-label="Name des Stücks" disabled>
-  <button id="video" hidden>Video exportieren</button><button id="midi" hidden>MIDI speichern</button>
+  <button id="sheetbtn" aria-pressed="false">Notenblatt</button>
+  <button id="expbtn" hidden popovertarget="expmenu">Exportieren</button>
+  <div id="expmenu" popover><button id="video">Video (MP4)</button><button id="pdf">Noten (PDF)</button><button id="midi">MIDI-Datei</button></div>
   <button id="lookbtn" aria-expanded="false">Aussehen</button>
   <button id="setbtn"><i id="dot"></i><span id="devtext">Kein E-Piano</span></button>
 </header>
@@ -27,7 +29,17 @@
   <div class="head"><h2>Aussehen</h2><button id="lookclose" aria-label="Schließen">×</button></div>
   <div class="scroll">
     <div id="presets" role="group" aria-label="Vorlagen"></div>
-    <fieldset><legend>Noten</legend>
+    <fieldset id="sheetset"><legend>Notenblatt</legend>
+      <label class="check"><input type="checkbox" data-k="sheet">Oben mitlaufen lassen</label>
+      <label>Höhe<select data-k="sheetSize" data-num><option value="0.2">Klein</option><option value="0.26">Mittel</option><option value="0.36">Groß</option></select></label>
+      <label class="check"><input type="checkbox" data-k="sheetDark">Dunkles Blatt</label>
+      <div id="piece" hidden><p id="pieceinfo"></p>
+        <label>Schläge pro Minute<input id="sbpm" type="number" min="30" max="240" step="1" placeholder="Automatisch"></label>
+        <label>Taktart<select id="smeter"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option></select></label>
+        <label>Auftakt<select id="spickup"></select></label>
+        <label>Kleinste Note<select id="sgrid"><option value="16">Sechzehntel</option><option value="8">Achtel</option></select></label></div>
+    </fieldset>
+    <fieldset><legend>Fallende Noten</legend>
       <label>Farben<select data-k="colors"><option value="black">Weiße und schwarze Tasten</option><option value="hands">Rechte und linke Hand</option><option value="single">Eine Farbe</option><option value="velocity">Nach Anschlagstärke</option><option value="rainbow">Jeder Ton eine Farbe</option></select></label>
       <label data-if="c1"><span id="c1name">Farbe 1</span><input type="color" data-k="c1"></label>
       <label data-if="c2"><span id="c2name">Farbe 2</span><input type="color" data-k="c2"></label>

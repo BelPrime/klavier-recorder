@@ -1,6 +1,6 @@
 // Zeichnet Tastatur, Noten, Effekte und Hintergrund. Vorschau und Video-Export benutzen dieselbe Klasse.
 export const LOOK={colors:'black',c1:'#74d6c2',c2:'#3fa7c4',split:60,style:'solid',radius:.35,glow:.35,seconds:3,
-  fx:{sparks:true,flare:true,ring:false,smoke:false,beam:false},amount:.6,bg:'color',b1:'#10181c',b2:'#1c3038',dim:.45,lines:true,felt:'#c23a43',range:'all'};
+  fx:{sparks:true,flare:true,ring:false,smoke:false,beam:false},amount:.6,bg:'color',b1:'#10181c',b2:'#1c3038',dim:.45,lines:true,felt:'#c23a43',range:'all',sheet:false,sheetSize:.26,sheetDark:false};
 export const PRESETS={
   'Klassisch':{},
   'Neon':{colors:'hands',c1:'#ff4fa3',c2:'#35c9ff',style:'neon',glow:.9,radius:.5,fx:{sparks:true,flare:true,ring:true,smoke:false,beam:true},amount:.7,bg:'gradient',b1:'#05050c',b2:'#17102e',lines:false,felt:'#35c9ff'},
@@ -24,7 +24,7 @@ export class Renderer{
   rnd(){this.seed=this.seed*16807%2147483647;return this.seed/2147483647}
   size(w,h,range){const k=w+'/'+h+'/'+range;if(k===this.sized)return;this.sized=k;this.w=w;this.h=h;this.u=Math.min(w/1160,h/800);
     let[lo,hi]=range;const whites=[];for(let n=lo;n<=hi;n++)if(!isBlack(n))whites.push(n);
-    const kw=w/whites.length;this.kh=Math.max(h*.08,Math.min(kw*6.2,h*.26));this.y=h-this.kh;this.keys=[];this.lo=lo;this.hi=hi;let x=0;
+    const kw=w/whites.length;this.kh=Math.max(h*.08,Math.min(kw*6.2,h*.26));this.y=h-this.kh;this.top=0;this.keys=[];this.lo=lo;this.hi=hi;let x=0;
     for(let n=lo;n<=hi;n++)if(isBlack(n))this.keys[n]={x:x-kw*.29,w:kw*.58,b:true};else{this.keys[n]={x,w:kw,b:false};x+=kw}}
   color(n){const l=this.look,a=hex(l.c1),b=hex(l.c2);switch(l.colors){
     case'single':return a;case'rainbow':return RAIN[n.n%12];case'velocity':return mix(a,b,Math.max(0,Math.min(1,(n.v-25)/90)));
@@ -45,8 +45,9 @@ export class Renderer{
     for(const[n,h]of this.hits){h.age+=dt;if(h.age>.5&&!active.has(n))this.hits.delete(n)}}
 
   // notes: Liste {n,v,t,end}; t: aktuelle Zeit in ms; rising: Live-Ansicht, Noten steigen auf
-  draw(g,{notes,t,dt,rising=false,held=[],running=true}){
-    const l=this.look,{w,h,y,u}=this,active=new Map(),pps=y/(l.seconds*1000);this.tracks=0;
+  draw(g,{notes,t,dt,rising=false,held=[],running=true,score=null}){
+    this.top=score?Math.round(this.h*this.look.sheetSize):0;
+    const l=this.look,{w,h,y,u}=this,active=new Map(),top0=this.top,pps=(y-top0)/(l.seconds*1000);this.tracks=0;
     if(l.colors==='hands')for(const n of notes)if((n.track||0)+1>this.tracks)this.tracks=(n.track||0)+1;
     g.globalCompositeOperation='source-over';g.globalAlpha=1;this.background(g);
     const light=l.bg!=='image'&&hex(l.b1).reduce((a,b)=>a+b)>380,vis=[];
@@ -55,9 +56,9 @@ export class Renderer{
       else{if(n.t>t+l.seconds*1000)break;if(n.end<t)continue;vis.push([n,y-(n.end-t)*pps,y-(n.t-t)*pps]);if(n.t<=t&&running)active.set(n.n,{c:this.color(n)})}}
     for(const n of held)if(this.keys[n.n])active.set(n.n,{c:this.color(n)});
     if(dt)this.step(dt,active);
-    g.save();g.beginPath();g.rect(0,0,w,y);g.clip();
+    g.save();g.beginPath();g.rect(0,top0,w,y-top0);g.clip();
     const blend=light?'source-over':'lighter';
-    if(l.fx.beam){g.globalCompositeOperation=blend;for(const[n,a]of active){const k=this.keys[n],gr=g.createLinearGradient(0,y,0,y*.12);gr.addColorStop(0,css(a.c,.34*l.amount+.08));gr.addColorStop(1,css(a.c,0));g.fillStyle=gr;g.fillRect(k.x-k.w*.15,0,k.w*1.3,y)}g.globalCompositeOperation='source-over'}
+    if(l.fx.beam){g.globalCompositeOperation=blend;for(const[n,a]of active){const k=this.keys[n],gr=g.createLinearGradient(0,y,0,top0+(y-top0)*.12);gr.addColorStop(0,css(a.c,.34*l.amount+.08));gr.addColorStop(1,css(a.c,0));g.fillStyle=gr;g.fillRect(k.x-k.w*.15,0,k.w*1.3,y)}g.globalCompositeOperation='source-over'}
     for(const b of [false,true])for(const[n,top,bot]of vis)if(this.keys[n.n].b===b)this.bar(g,n,top,bot,active.has(n.n)&&bot>=y-1);
     g.globalCompositeOperation=blend;
     for(const p of this.parts){const a=1-p.age/p.life;if(p.smoke){const s=p.s*(1+p.age*1.6);g.globalAlpha=a*Math.min(1,p.age*4)*.17;g.drawImage(dot(p.c),p.x-s,p.y-s,s*2,s*2)}
@@ -65,6 +66,7 @@ export class Renderer{
     g.globalAlpha=1;
     for(const r of this.rings){const p=r.age/.6,q=1-(1-p)**3;g.strokeStyle=css(r.c,(1-p)*.85);g.lineWidth=(3.2*(1-p)+.6)*u;g.beginPath();g.ellipse(r.x,y,r.r*q*1.5+1,r.r*q+1,0,Math.PI,2*Math.PI);g.stroke()}
     g.restore();
+    if(score)score.draw(g,w,top0,t,{dark:l.sheetDark,accent:l.felt,u,color:m=>{const c=this.color(m),b=c[0]*.3+c[1]*.59+c[2]*.11;return css(!l.sheetDark&&b>120?mix(c,INK,1-120/b):l.sheetDark&&b<110?mix(c,WHITE,.4):c)}});
     this.keyboard(g,active);
     if(l.fx.flare){g.globalCompositeOperation=blend;for(const[n,hh]of this.hits){const k=this.keys[n];if(!k)continue;const on=active.has(n),e=Math.exp(-hh.age*7),s=(on?.5:0)+e*(on?.9:.6);
         const rx=(k.w*.9+34*u*s)*(1+l.amount*.6),ry=(12+22*s)*u*(1+l.amount*.6);g.globalAlpha=Math.min(1,s*(.45+l.amount*.5));g.drawImage(dot(hh.c),k.x+k.w/2-rx,y-ry,rx*2,ry*2);

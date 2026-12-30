@@ -7,7 +7,8 @@ Nimmt dein E-Piano über MIDI auf, auf Wunsch mit dem Originalton, und zeigt das
 - Klang: Originalton, Konzertflügel, Trompete, Orgel, Geige, Harfe oder das E-Piano selbst
 - Aussehen: Vorlagen, Notenform, Farben, Effekte beim Anschlag, eigener Hintergrund
 - Import: MIDI (`.mid`), MusicXML (`.musicxml`, `.mxl`), PDF und Fotos (Erkennung durch das mitgelieferte [Audiveris](https://github.com/Audiveris/audiveris))
-- Export: Video (`.mp4`) und MIDI
+- Notenblatt: läuft oben mit, auch für eigene Aufnahmen und MIDI
+- Export: Video (`.mp4`), Noten (`.pdf`) und MIDI
 
 ## Entwickeln
 

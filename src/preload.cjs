@@ -4,4 +4,5 @@ contextBridge.exposeInMainWorld('host',{
   update:{check:()=>r.invoke('update:check'),load:()=>r.invoke('update:load'),install:()=>r.invoke('update:install'),on:fn=>r.on('update',(e,s)=>fn(s))},
   video:{open:n=>r.invoke('video:open',n),write:(id,d,p)=>r.invoke('video:write',id,d,p),finish:id=>r.invoke('video:finish',id),cancel:id=>r.invoke('video:cancel',id)},
   omr:{run:(n,b)=>r.invoke('omr:run',n,b),cancel:()=>r.invoke('omr:cancel')},
+  pdf:(n,p)=>r.invoke('pdf',n,p),
   show:f=>r.invoke('show',f)});

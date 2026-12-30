@@ -4,7 +4,7 @@ import {Renderer,rangeOf} from './visual.js';
 import {toNotes} from './midi.js';
 import {renderAudio} from './audio.js';
 export const LEAD=2000,TAIL=2000;
-export async function exportVideo({rec,look,image,sound,speed,width,height,fps,file,signal,progress}){
+export async function exportVideo({rec,look,image,score,sound,speed,width,height,fps,file,signal,progress}){
   const notes=toNotes(rec.events,rec.duration),seconds=LEAD/1000+rec.duration/1000/speed+TAIL/1000,frames=Math.ceil(seconds*fps);
   const bitrate=Math.round(width*height*fps*(height*width>4e6?.09:.13)),vcodec=await getFirstEncodableVideoCodec(['avc','vp9','av1'],{width,height,bitrate});
   if(!vcodec)throw Error('Dieser Computer kann in der Auflösung kein Video schreiben. Wähle eine kleinere.');
@@ -16,7 +16,7 @@ export async function exportVideo({rec,look,image,sound,speed,width,height,fps,f
   try{await out.start();let done=0,next=0,last=performance.now();
     const addAudio=async until=>{while(as&&done<audio.length&&done/48000<until){const n=Math.min(48000,audio.length-done),b=new AudioBuffer({length:n,numberOfChannels:2,sampleRate:48000});for(let c=0;c<2;c++)b.copyToChannel(audio.getChannelData(c).subarray(done,done+n),c);await as.add(b);done+=n}};
     for(let i=0;i<frames;i++){signal.throwIfAborted();const t=(i*1000/fps-LEAD)*speed;while(next<notes.length&&notes[next].t<=t)r.hit(notes[next++]);
-      r.draw(g,{notes,t,dt:1/fps});await addAudio(i/fps+1);await vs.add(i/fps,1/fps);
+      if(score)await score.prepare(width,Math.round(height*look.sheetSize),t,look.sheetDark?'#e8efee':'#15191b');r.draw(g,{notes,t,dt:1/fps,score});await addAudio(i/fps+1);await vs.add(i/fps,1/fps);
       if(performance.now()-last>120){last=performance.now();progress(i/frames,'Bild '+(i+1)+' von '+frames,canvas);await new Promise(f=>setTimeout(f))}}
     await addAudio(Infinity);await out.finalize();progress(1,'Fertig');return {vcodec,acodec}}
   catch(e){await out.cancel().catch(()=>{});throw e}}

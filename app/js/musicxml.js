@@ -7,6 +7,7 @@ const kid=(e,n)=>{for(const c of e.children)if(c.localName===n)return c;return n
 const xml=(u,Parser)=>{const enc=u[0]===0xff&&u[1]===0xfe?'utf-16le':u[0]===0xfe&&u[1]===0xff?'utf-16be':'utf-8';
   const doc=new Parser().parseFromString(new TextDecoder(enc).decode(u),'application/xml');if(doc.getElementsByTagName('parsererror').length)throw Error('Kein gültiges MusicXML');return doc};
 
+// Liefert Ereignisse und zusätzlich, was die Notenzeile braucht: xml mit Kennungen, marks und played.
 export function readMusicXml(buf,Parser=globalThis.DOMParser){
   let u=new Uint8Array(buf);
   if(u[0]===0x50&&u[1]===0x4b){const zip=unzipSync(u),c=zip['META-INF/container.xml'];
@@ -16,14 +17,14 @@ export function readMusicXml(buf,Parser=globalThis.DOMParser){
   const parts=[...root.children].filter(e=>e.localName==='part').map(p=>[...p.children].filter(e=>e.localName==='measure'));
   const count=Math.max(0,...parts.map(p=>p.length)),order=unroll(Array.from({length:count},(_,i)=>info(parts.map(p=>p[i]).filter(Boolean))),parts.length);
   // 1. Taktlängen in Vierteln, damit alle Stimmen gemeinsam weiterlaufen
-  const read=parts.map(p=>readPart(p)),len=Array.from({length:count},(_,i)=>Math.max(0,...read.map(r=>r[i]?.len||0)));
-  const single=parts.length===1,raw=[],tempos=[],pedals=[];let pos=0;
+  const ids={n:0},read=parts.map(p=>readPart(p,ids)),len=Array.from({length:count},(_,i)=>Math.max(0,...read.map(r=>r[i]?.len||0)));
+  const single=parts.length===1,raw=[],tempos=[],pedals=[],marks=[],played=[];let pos=0;
   const open=new Map();
-  for(const i of order){
+  for(const i of order){played.push({m:i,t0:pos,t1:pos+len[i]});
     read.forEach((r,pi)=>{const m=r[i];if(!m)return;
       for(const t of m.tempos)tempos.push([pos+t.at,t.bpm]);
       for(const p of m.pedals)pedals.push([pos+p.at,p.down]);
-      for(const n of m.notes){const track=single?n.staff-1:pi,k=pi+'/'+n.n+'/'+n.staff,at=pos+n.at,o=open.get(k);
+      for(const n of m.notes){const track=single?n.staff-1:pi,k=pi+'/'+n.n+'/'+n.staff,at=pos+n.at,o=open.get(k);marks.push({id:n.id,m:i,at:n.grace?null:at,t:at,end:at+n.dur,n:n.n,v:n.v,track});
         if(n.tieStop&&o&&Math.abs(o.end-at)<.02){o.end=at+n.dur;if(!n.tieStart)open.delete(k);continue}
         const x={n:n.n,v:n.v,at,end:at+n.dur,cut:n.cut,track};raw.push(x);if(n.tieStart)open.set(k,x);else open.delete(k)}});
     pos+=len[i]}
@@ -36,11 +37,12 @@ export function readMusicXml(buf,Parser=globalThis.DOMParser){
   for(const n of raw){const k=n.track+'/'+n.n+'/'+n.at.toFixed(4);if(seen.has(k))continue;seen.set(k,1);
     const a=ms(n.at),b=ms(n.at+(n.end-n.at)*n.cut);ev.push([a,0x90,n.n,n.v,n.track],[Math.max(a+30,b-12),0x80,n.n,0,n.track])}
   for(const[q,down]of pedals)ev.push([ms(q),0xb0,64,down?127:0,0]);
-  const first=Math.min(...ev.filter(e=>e[1]===0x90).map(e=>e[0]));if(first>0&&first<Infinity)for(const e of ev)e[0]=Math.max(0,e[0]-first);
+  const first=Math.min(...ev.filter(e=>e[1]===0x90).map(e=>e[0]));const off=first<Infinity?first:0;for(const e of ev)e[0]=Math.max(0,e[0]-off);
+  for(const m of marks){if(m.at!==null)m.at=ms(m.at)-off;m.t=ms(m.t)-off;m.end=ms(m.end)-off}for(const p of played){p.t0=ms(p.t0)-off;p.t1=ms(p.t1)-off}
   const work=kid(root,'work'),title=(work&&txt(work,'work-title'))||txt(root,'movement-title')||'';
-  return {...finish(ev),title}}
+  const Ser=globalThis.XMLSerializer;return {...finish(ev),title,score:{xml:Ser?new Ser().serializeToString(root):'',marks,played}}}
 
-function readPart(measures){let div=1,transpose=0,v=76;
+function readPart(measures,ids){let div=1,transpose=0,v=76;
   return measures.map(m=>{const out={notes:[],tempos:[],pedals:[],len:0};let at=0,last=0,graces=[];
     const flush=()=>{graces.forEach((g,i)=>{g.at=Math.max(0,at-(graces.length-i)*.12);g.dur=Math.min(.12,Math.max(.05,at-g.at||.05));out.notes.push(g)});graces=[]};
     const sound=(s,when)=>{const t=parseFloat(s.getAttribute('tempo')),d=parseFloat(s.getAttribute('dynamics'));if(t>0)out.tempos.push({at:when,bpm:t});if(d>0)v=Math.max(10,Math.min(127,Math.round(d*.9)))};
@@ -60,7 +62,7 @@ function readPart(measures){let div=1,transpose=0,v=76;
         if(!p||kid(e,'cue'))break;
         const n=STEP[txt(p,'step')]+Math.round(num(p,'alter',0))+12*(num(p,'octave',4)+1)+transpose;if(!(n>=0&&n<128))break;
         const ties=[...e.children].filter(c=>c.localName==='tie').map(c=>c.getAttribute('type')),art=e.getElementsByTagName('staccato').length||e.getElementsByTagName('staccatissimo').length;
-        const x={n,v,at:start,dur,staff:num(e,'staff',1),tieStart:ties.includes('start'),tieStop:ties.includes('stop'),cut:art?.5:1};
+        const id='k'+ids.n++;e.setAttribute('id',id);const x={id,grace:!!grace,n,v,at:start,dur,staff:num(e,'staff',1),tieStart:ties.includes('start'),tieStop:ties.includes('stop'),cut:art?.5:1};
         if(e.getElementsByTagName('accent').length)x.v=Math.min(127,v+14);
         grace?graces.push(x):out.notes.push(x);break}}}
     flush();return out})}

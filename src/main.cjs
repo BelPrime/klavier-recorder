@@ -41,6 +41,14 @@ ipcMain.handle('video:write',(e,id,data,pos)=>new Promise((ok,no)=>{const v=vide
   fs.write(v.fd,data,0,data.length,pos,(err,n)=>err||n!==data.length?no(err||Error('Datei unvollständig')):ok())}));
 ipcMain.handle('video:finish',(e,id)=>{const v=videos.get(id);fs.closeSync(v.fd);fs.renameSync(v.tmp,v.file);videos.delete(id);return v.file});
 ipcMain.handle('video:cancel',(e,id)=>{const v=videos.get(id);if(v)discard(v)});
+/* ---------- Notenblatt als PDF ---------- */
+ipcMain.handle('pdf',async(e,name,pages)=>{
+  let file=process.env.KR_PDF;
+  if(!file){const r=await dialog.showSaveDialog(win,{title:'Notenblatt speichern',defaultPath:path.join(app.getPath('documents'),name+'.pdf'),filters:[{name:'PDF',extensions:['pdf']}]});if(r.canceled)return null;file=r.filePath}
+  const tmp=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'klavier-pdf-')),'noten.html'),w=new BrowserWindow({show:false,webPreferences:{javascript:false,sandbox:true}});
+  try{fs.writeFileSync(tmp,`<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:"><style>@page{size:A4;margin:0}body{margin:0}div{width:210mm;height:296.8mm;overflow:hidden;break-after:page}div:last-child{break-after:auto}div>svg{width:210mm;height:297mm;display:block}</style>${pages.map(p=>`<div>${p}</div>`).join('')}`);
+    await w.loadFile(tmp);fs.writeFileSync(file,await w.webContents.printToPDF({pageSize:'A4',printBackground:true,preferCSSPageSize:true,margins:{top:0,bottom:0,left:0,right:0}}));return file}
+  finally{w.destroy();fs.rm(path.dirname(tmp),{recursive:true,force:true},()=>{})}});
 ipcMain.handle('show',(e,file)=>shell.showItemInFolder(String(file)));
 
 /* ---------- Notenblätter aus PDF oder Bild (Audiveris, wird mitgeliefert) ---------- */

@@ -1,7 +1,7 @@
 {
   "name": "klavier-recorder",
   "productName": "Klavier-Recorder",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Klavierspiel aufnehmen und als fallende Noten ansehen",
   "author": "BelPrime",
   "private": true,
@@ -66,7 +66,8 @@
     "tonejs-instrument-harp-mp3": "^1.1.1",
     "tonejs-instrument-organ-mp3": "^1.1.1",
     "tonejs-instrument-trumpet-mp3": "^1.1.2",
-    "tonejs-instrument-violin-mp3": "^1.1.1"
+    "tonejs-instrument-violin-mp3": "^1.1.1",
+    "verovio": "^6.5.0"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",

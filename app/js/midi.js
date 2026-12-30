@@ -34,7 +34,7 @@ export function readMid(buf){
     const isTrk=d.getUint32(p)===0x4d54726b,end=Math.min(u.length,p+8+d.getUint32(p+4));p+=8;let tick=0,run=0;
     const vl=()=>{let v=0,c;do{c=u[p++];v=v<<7|c&127}while(c&128);return v};
     while(isTrk&&p<end){tick+=vl();let s=u[p];if(s&128)p++;else s=run;
-      if(s===0xff){const ty=u[p++],l=vl();if(ty===0x51)all.push({tick,o:order++,tempo:u[p]<<16|u[p+1]<<8|u[p+2]});p+=l}
+      if(s===0xff){const ty=u[p++],l=vl();if(ty===0x51)all.push({tick,o:order++,tempo:u[p]<<16|u[p+1]<<8|u[p+2]});if(ty===0x58)all.push({tick,o:order++,meter:u[p]+'/'+2**u[p+1]});p+=l}
       else if(s===0xf0||s===0xf7){const l=vl();p+=l}
       else{if(!(s&128))throw Error('Beschädigte MIDI-Datei');run=s;const n=(s&0xe0)===0xc0?1:2;all.push({tick,o:order++,trk:i,m:[s,...u.subarray(p,p+n)]});p+=n}}
     p=end}
@@ -42,11 +42,12 @@ export function readMid(buf){
   const smpte=div&0x8000,per=smpte?1000/((256-(div>>8))*(div&255)):0,used=new Map();
   for(const a of all)if(a.m&&(a.m[0]&15)!==9&&isOn([0,...a.m])&&!used.has(a.trk))used.set(a.trk,0);
   [...used.keys()].sort((a,b)=>a-b).forEach((t,i)=>used.set(t,i));
-  let tempo=500000,ms=0,lt=0;const ev=[];
-  for(const a of all){ms+=(a.tick-lt)*(smpte?per:tempo/1000/div);lt=a.tick;if(a.tempo)tempo=a.tempo;
+  let tempo=500000,ms=0,lt=0,meter=null;const ev=[],map=[[0,0,500]]; // map: [ms, Viertel, ms je Viertel]
+  for(const a of all){ms+=(a.tick-lt)*(smpte?per:tempo/1000/div);lt=a.tick;if(a.tempo){tempo=a.tempo;map.push([ms,a.tick/div,tempo/1000])}else if(a.meter)meter??=a.meter;
     else if((a.m[0]&15)!==9){const e=[ms,...a.m];if(used.size>1){while(e.length<4)e.push(0);e.push(used.get(a.trk)??0)}ev.push(e)}} // Kanal 10 ist Schlagzeug
   const first=ev.find(isOn)?.[0]||0;for(const e of ev)e[0]=Math.max(0,e[0]-first);
-  return finish(ev)}
+  while(map.length>1&&map[1][0]<=first)map.shift();const m0=map[0];m0[1]+=(first-m0[0])/m0[2];m0[0]=first;for(const m of map)m[0]-=first;
+  return {...finish(ev),...(smpte?{}:{grid:{map,meter:/^([2-7]\/4|[369]\/8|12\/8|2\/2)$/.test(meter)?meter:'4/4'}})}}
 
 export function demo(){
   const q=480,ev=[],add=(n,t,d,v,h)=>ev.push([t,0x90,n,v,h],[t+d*.92,0x80,n,0,h]);

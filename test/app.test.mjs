@@ -3,7 +3,7 @@ import {_electron as electron} from 'playwright-core';import assert from 'node:a
 const root=path.resolve(import.meta.dirname,'..'),out=path.join(root,'test/out');fs.mkdirSync(out,{recursive:true});
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'kr-')),video=path.join(out,'export.mp4');fs.rmSync(video,{force:true});
 const exe=process.env.KR_EXE;
-const launch=()=>electron.launch({executablePath:exe||undefined,args:[...(exe?[]:[root]),...(process.platform==='linux'?['--no-sandbox']:[]),'--use-fake-device-for-media-stream','--autoplay-policy=no-user-gesture-required'],env:{...process.env,KR_PROFIL:tmp,KR_VIDEO:video}});
+const launch=()=>electron.launch({executablePath:exe||undefined,args:[...(exe?[]:[root]),...(process.platform==='linux'?['--no-sandbox']:[]),'--use-fake-device-for-media-stream','--autoplay-policy=no-user-gesture-required'],env:{...process.env,KR_PROFIL:tmp,KR_VIDEO:video,KR_PDF:out+'/noten.pdf'}});
 let app=await launch(),p=await app.firstWindow();const errs=[];const watch=p=>{p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>m.type()==='error'&&errs.push(m.text()))};watch(p);p.setDefaultTimeout(15000);
 const shot=n=>p.screenshot({path:path.join(out,n+'.png')}),ok=m=>console.log('ok  '+m);
 try{
@@ -35,13 +35,22 @@ try{
   const key=l=>l.map(String).sort();assert.deepEqual(key(a.notes),key(want));assert.equal(a.name,'Testblatt');assert.deepEqual((await imp(tmp+'/b.mxl')).notes,a.notes);ok('MusicXML und MXL mit Wiederholung, Volten, Haltebogen, Tempo');
   await p.evaluate(()=>document.querySelector('#play').click());await p.waitForFunction(()=>kr.player.at()>300);
   assert.equal(await p.evaluate(()=>kr.inst.p?.inst.id),'piano');assert((await p.evaluate(()=>kr.inst.p.voices.size))>0);ok('ohne Originalton spielt der Flügel');await p.click('#play');
+  // Notenblatt: Aufnahme, MusicXML und MIDI
+  const onLine=()=>p.waitForFunction(()=>kr.sheet.now(),null,{timeout:30000}).then(()=>p.evaluate(()=>{const s=kr.sheet.score,seen=new Set();let max=0;for(const m of s.marks){if(m.at===null||seen.has(m.at))continue;seen.add(m.at);const same=s.marks.filter(x=>x.at===m.at).map(x=>Math.abs(x.box.x+x.box.w/2-s.xAt(m.at)));max=Math.max(max,Math.min(...same))}return{noten:s.marks.length,takte:s.bars.length,abweichung:+max.toFixed(2)}}));
+  await p.click('#sheetbtn');const s1=await onLine();assert(s1.noten>=9&&s1.abweichung<1,JSON.stringify(s1));
+  await p.evaluate(()=>{const r=kr.recordings.find(x=>x.audio);kr.player.load(r)});await p.evaluate(()=>kr.sheet.want());const s2=await onLine();assert(s2.noten>=3&&s2.abweichung<1,JSON.stringify(s2));
+  await p.evaluate(()=>{const e=[],d=480;for(let i=0;i<400*4;i++)e.push([i*d,0x90,60+[0,4,7,12][i%4],80],[i*d+440,0x80,60+[0,4,7,12][i%4],0]);kr.player.load({id:'lang',name:'Lang',events:e,duration:400*4*d})});await p.evaluate(()=>kr.sheet.want());const s3=await onLine();assert(s3.takte===400&&s3.abweichung<1,JSON.stringify(s3));
+  await p.evaluate(()=>kr.player.seek(700000));await p.waitForTimeout(600);await shot('6-notenzeile-lang');ok('Notenzeile trifft den Strich '+JSON.stringify([s1,s2,s3]));
+  await p.evaluate(()=>{const r=kr.recordings.find(x=>x.audio);kr.player.load(r);kr.player.seek(0);return kr.sheet.want()});await onLine();await p.waitForFunction(()=>[...kr.sheet.score.sets.values()].some(s=>s.get(0)?.img));await p.waitForTimeout(100);
+  await shot('7-notenzeile-aufnahme');
+  await p.evaluate(()=>{kr.player.load(kr.recordings[0]);document.querySelector('#expbtn').click()});await p.click('#pdf');await p.waitForFunction(()=>document.querySelector('#toast span').textContent.includes('Notenblatt gespeichert'));const pdf=fs.readFileSync(out+'/noten.pdf');assert(pdf.subarray(0,4).toString()==='%PDF'&&pdf.length>8000);ok('Noten-PDF '+pdf.length+' Byte');
   // Aussehen
   await p.click('#lookbtn');await p.evaluate(()=>{document.querySelector('#list li:last-child .open').click()});
   await p.evaluate(()=>{const l=kr.recordings;kr.player.load(l.find(x=>x.name==='Testblatt'))});
   for(const n of ['Neon','Glut','Eis','Regenbogen','Papier']){await p.click(`#presets [data-name=${n}]`);await p.evaluate(()=>{kr.player.seek(-300);kr.player.play()});await p.waitForTimeout(900);await shot('look-'+n);await p.evaluate(()=>kr.player.pause())}
   await p.click('#presets [data-name=Neon]');await p.selectOption('[data-k=range]','played');
   // Video
-  await p.selectOption('#sound','violin');await p.evaluate(()=>kr.player.load(kr.recordings[0]));await p.click('#video');await p.selectOption('#xres',process.env.KR_RES||'720');await shot('4-export');const t=Date.now();await p.click('#xgo');await p.waitForTimeout(1500);await shot('5-export');
+  await p.selectOption('#sound','violin');await p.evaluate(()=>kr.player.load(kr.recordings[0]));await p.click('#expbtn');await p.click('#video');await p.selectOption('#xres',process.env.KR_RES||'720');await shot('4-export');const t=Date.now();await p.click('#xgo');await p.waitForTimeout(1500);await shot('5-export');
   await p.waitForFunction(()=>window.lastExport||(document.querySelector('#toast span').textContent.includes('fehlgeschlagen')&&'x'),null,{timeout:150000});
   const u=await p.evaluate(()=>window.lastExport||{error:document.querySelector('#toast span').textContent});assert(u.vcodec,JSON.stringify(u));ok(`Video ${JSON.stringify(u)} in ${((Date.now()-t)/1000).toFixed(1)} s, ${(fs.statSync(video).size/1e6).toFixed(1)} MB`);
   if(process.platform==='win32'){assert.equal(u.vcodec,'avc')}

@@ -5,3 +5,4 @@
 - Die Klänge werden beim Laden in der Lautstärke angepasst und für lange Töne geloopt.
 - Mediabunny (MPL-2.0), fflate (MIT), Electron (MIT), electron-updater (MIT).
 - Notenerkennung: [Audiveris 5.11.0](https://github.com/Audiveris/audiveris/tree/5.11.0), GNU AGPL Version 3. Wird unverändert als eigenes Programm mitgeliefert und gestartet; Lizenz und Quellcode-Verweis liegen im Ordner `resources/audiveris`.
+- Notensatz: [Verovio](https://www.verovio.org), GNU LGPL Version 3, [Quellcode](https://github.com/rism-digital/verovio), als eigene Datei `app/dist/score-worker.js`. Notenschrift Bravura: SIL Open Font License.
