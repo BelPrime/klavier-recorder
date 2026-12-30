@@ -1,7 +1,7 @@
 {
   "name": "klavier-recorder",
   "productName": "Klavier-Recorder",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Klavierspiel aufnehmen und als fallende Noten ansehen",
   "author": "BelPrime",
   "private": true,
@@ -11,7 +11,8 @@
     "start": "npm run build && electron .",
     "test": "node --test test/unit.test.mjs",
     "test:app": "node test/app.test.mjs",
-    "dist": "npm run build && electron-builder --win --publish never"
+    "audiveris": "node build/audiveris.mjs",
+    "dist": "npm run build && npm run audiveris && electron-builder --win --publish never"
   },
   "build": {
     "appId": "de.belprime.klavierrecorder",
@@ -26,6 +27,7 @@
     "directories": {
       "output": "dist"
     },
+    "extraResources": [{ "from": "audiveris", "to": "audiveris" }],
     "electronLanguages": [
       "de",
       "en-US"

@@ -45,7 +45,13 @@ try{
   await p.waitForFunction(()=>window.lastExport||(document.querySelector('#toast span').textContent.includes('fehlgeschlagen')&&'x'),null,{timeout:150000});
   const u=await p.evaluate(()=>window.lastExport||{error:document.querySelector('#toast span').textContent});assert(u.vcodec,JSON.stringify(u));ok(`Video ${JSON.stringify(u)} in ${((Date.now()-t)/1000).toFixed(1)} s, ${(fs.statSync(video).size/1e6).toFixed(1)} MB`);
   if(process.platform==='win32'){assert.equal(u.vcodec,'avc')}
+  // Notenblatt als PDF; unter Linux nur mit KR_AUDIVERIS
+  let songs=3;if(exe||process.env.KR_AUDIVERIS){
+    await p.setInputFiles('#file',root+'/test/notenblatt.pdf');await p.waitForSelector('#omr[open]');await p.waitForTimeout(3000);await p.click('#omrcancel');await p.waitForTimeout(1500);assert.equal(await p.evaluate(()=>kr.recordings.length),3);ok('PDF-Erkennung abgebrochen');
+    const t=Date.now();await p.setInputFiles('#file',root+'/test/notenblatt.pdf');await p.waitForFunction(()=>kr.recordings.length===4||document.querySelector('#toast span').textContent.includes('keine Noten'),null,{timeout:150000});
+    const hand=h=>p.evaluate(h=>kr.player.notes.filter(n=>n.track===h).map(n=>n.n).join(),h);
+    assert.equal(await hand(0),'64,64,65,67,67,65,64,62,60,60,62,64,64,62,62,60,64,64,65,67,67,65,64,62,60,60,62,64,62,60,60,60');assert.equal(await hand(1),'48,52,43,43,48,52,43,43,48,52,43,43,48,52,43,43');songs=4;ok(`Noten aus PDF gelesen in ${((Date.now()-t)/1000).toFixed(0)} s`)}
   // Neustart: alles noch da
-  await app.close();app=await launch();p=await app.firstWindow();watch(p);await p.waitForFunction(()=>window.kr?.recordings.length===3);assert.equal(await p.evaluate(()=>kr.recordings.filter(r=>r.audio?.blob.size>1000).length),1);assert.equal(await p.evaluate(()=>kr.look.c1),'#ff4fa3');ok('Aufnahmen und Aussehen überstehen einen Neustart');
+  await app.close();app=await launch();p=await app.firstWindow();watch(p);await p.waitForFunction(n=>window.kr?.recordings.length===n,songs);assert.equal(await p.evaluate(()=>kr.recordings.filter(r=>r.audio?.blob.size>1000).length),1);assert.equal(await p.evaluate(()=>kr.look.c1),'#ff4fa3');ok('Aufnahmen und Aussehen überstehen einen Neustart');
   assert.deepEqual(errs,[]);console.log('Alles bestanden');
 }catch(e){console.error(e,errs);await shot('fehler').catch(()=>{});process.exitCode=1}finally{await app.close().catch(()=>{});fs.rmSync(tmp,{recursive:true,force:true,maxRetries:5})}

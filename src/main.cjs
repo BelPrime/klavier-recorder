@@ -25,7 +25,7 @@ app.whenReady().then(()=>{
   // Offene Aufnahme oder laufender Export: vor dem Schließen nachfragen.
   win.webContents.on('will-prevent-unload',e=>{if(dialog.showMessageBoxSync(win,{type:'warning',buttons:['Weiterarbeiten','Trotzdem schließen'],defaultId:0,cancelId:0,
     message:'Es läuft noch eine Aufnahme oder ein Video-Export.',detail:'Beim Schließen geht der Rest verloren.'})===1)e.preventDefault()});
-  win.on('closed',()=>{for(const v of videos.values())discard(v);omrProc?.kill()});
+  win.on('closed',()=>{for(const v of videos.values())discard(v);stopOmr()});
   win.loadURL(HOME);
 });
 app.on('window-all-closed',()=>app.quit());
@@ -43,27 +43,21 @@ ipcMain.handle('video:finish',(e,id)=>{const v=videos.get(id);fs.closeSync(v.fd)
 ipcMain.handle('video:cancel',(e,id)=>{const v=videos.get(id);if(v)discard(v)});
 ipcMain.handle('show',(e,file)=>shell.showItemInFolder(String(file)));
 
-/* ---------- Notenblätter aus PDF oder Bild (Audiveris) ---------- */
-const cfgFile=()=>path.join(app.getPath('userData'),'einstellungen.json');
-const cfg=()=>{try{return JSON.parse(fs.readFileSync(cfgFile(),'utf8'))}catch{return {}}};
-function findOmr(){const e=process.env,c=[e.KR_AUDIVERIS,cfg().audiveris,e.ProgramFiles&&path.join(e.ProgramFiles,'Audiveris','Audiveris.exe'),
-  e.LOCALAPPDATA&&path.join(e.LOCALAPPDATA,'Audiveris','Audiveris.exe'),e.LOCALAPPDATA&&path.join(e.LOCALAPPDATA,'Programs','Audiveris','Audiveris.exe'),'/opt/audiveris/bin/Audiveris'];
-  return c.find(p=>p&&fs.existsSync(p))||null}
-let omrProc=null;
-ipcMain.handle('omr:find',()=>!!findOmr());
-ipcMain.handle('omr:choose',async()=>{const r=await dialog.showOpenDialog(win,{title:'Audiveris.exe auswählen',filters:[{name:'Audiveris',extensions:['exe']}],properties:['openFile']});
-  if(r.canceled)return false;fs.writeFileSync(cfgFile(),JSON.stringify({...cfg(),audiveris:r.filePaths[0]}));return true});
-ipcMain.handle('omr:site',()=>shell.openExternal('https://github.com/Audiveris/audiveris/releases/latest'));
-ipcMain.handle('omr:cancel',()=>{omrProc?.kill()});
+/* ---------- Notenblätter aus PDF oder Bild (Audiveris, wird mitgeliefert) ---------- */
+const OMR=process.env.KR_AUDIVERIS||path.join(process.resourcesPath,'audiveris','Audiveris.exe');
+let omrProc=null,omrStopped=false;
+function stopOmr(){if(!omrProc)return;omrStopped=true; // der Starter ruft unter Windows einen zweiten Prozess auf, deshalb den ganzen Baum beenden
+  if(process.platform==='win32')spawn('taskkill',['/T','/F','/PID',String(omrProc.pid)],{windowsHide:true,stdio:'ignore'});else omrProc.kill()}
+ipcMain.handle('omr:cancel',stopOmr);
 ipcMain.handle('omr:run',async(e,name,bytes)=>{
-  const exe=findOmr();if(!exe)return {error:'fehlt'};
+  if(!fs.existsSync(OMR))return {error:'fehlt'};
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'klavier-noten-')),src=path.join(dir,'noten'+path.extname(String(name)).toLowerCase().replace(/[^.a-z]/g,''));
-  try{fs.writeFileSync(src,bytes);
-    const code=await new Promise((ok,no)=>{omrProc=spawn(exe,['-batch','-transcribe','-export','-output',dir,'--',src],{windowsHide:true,stdio:'ignore'});omrProc.on('error',no);omrProc.on('exit',(c,s)=>ok(s?'abbruch':c))});
-    if(code==='abbruch')return {error:'abbruch'};
+  try{fs.writeFileSync(src,bytes);omrStopped=false;
+    await new Promise((ok,no)=>{omrProc=spawn(OMR,['-batch','-transcribe','-export','-output',dir,'--',src],{windowsHide:true,stdio:'ignore'});omrProc.on('error',no);omrProc.on('exit',ok)});
+    if(omrStopped)return {error:'abbruch'};
     const files=fs.readdirSync(dir,{recursive:true}).map(String).filter(f=>/\.(mxl|musicxml|xml)$/i.test(f)).sort((a,b)=>a.localeCompare(b,'de',{numeric:true}));
     return files.length?{files:files.map(f=>({name:path.basename(f),data:fs.readFileSync(path.join(dir,f))}))}:{error:'nichts'};
-  }catch(err){return {error:String(err.message)}}finally{omrProc=null;fs.rm(dir,{recursive:true,force:true},()=>{})}});
+  }catch(err){return {error:String(err.message)}}finally{omrProc=null;fs.rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:500},()=>{})}});
 
 /* ---------- Updates ---------- */
 autoUpdater.autoDownload=false;autoUpdater.autoInstallOnAppQuit=true;

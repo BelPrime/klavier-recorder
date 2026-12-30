@@ -148,12 +148,11 @@ async function importFiles(files){if(rec.state||exporting)return;
       else if(/\.(pdf|png|jpe?g|tiff?)$/i.test(f.name))await omr(f,base);
       else toast('„'+f.name+'“ wird nicht unterstützt. Möglich sind MIDI, MusicXML, PDF und Bilder.')}
     catch(e){console.warn(e);toast('In „'+f.name+'“ wurden keine lesbaren Noten gefunden.')}}}
-async function omr(f,base){const d=$('omr'),missing=!await host.omr.find();
-  $('omrchoose').hidden=$('omrsite').hidden=!missing;$('omrprog').hidden=missing;$('omrcancel').textContent=missing?'Schließen':'Abbrechen';
-  if(missing){$('omrtitle').textContent='Für PDF und Fotos fehlt Audiveris';$('omrtext').textContent='Das kostenlose Programm Audiveris erkennt die Noten auf dem Blatt. Installiere es einmal (Datei mit „windows“ und .msi) und importiere „'+f.name+'“ danach noch einmal.';d.showModal();return}
-  $('omrtitle').textContent='Notenblatt wird gelesen';$('omrtext').textContent='„'+f.name+'“ wird erkannt. Das kann einige Minuten dauern.';d.showModal();
+async function omr(f,base){const d=$('omr');
+  $('omrtext').textContent='„'+f.name+'“ wird erkannt. Das kann einige Minuten dauern.';d.showModal();
   let r;try{r=await host.omr.run(f.name,new Uint8Array(await f.arrayBuffer()))}finally{d.close()}
   if(r.error==='abbruch')return;
+  if(r.error==='fehlt')return toast('Die Notenerkennung fehlt. Installiere den Klavier-Recorder neu.');
   let n=0;for(const x of r.files||[])try{const{title,...data}=readMusicXml(x.data);add((title||base)+(r.files.length>1?' ('+(n+1)+')':''),data);n++}catch(e){console.warn(e)}
   toast(n?'Noten erkannt. Prüfe das Ergebnis, denn die Erkennung macht Fehler.':'Auf „'+f.name+'“ wurden keine Noten erkannt. Ein gerader, scharfer Scan mit 300 dpi hilft meistens.')}
 
@@ -222,7 +221,7 @@ $('midi').onclick=()=>{const a=document.createElement('a');a.href=URL.createObje
 $('import').onclick=()=>$('file').click();$('file').onchange=e=>{const f=[...e.target.files];e.target.value='';importFiles(f)};
 $('demo').onclick=()=>add('Beispiel: Ode an die Freude',demo());
 $('video').onclick=()=>{player.pause();exportInfo();$('exp').showModal()};$('xgo').onclick=runExport;$('xstop').onclick=()=>exporting?.abort();$('exp').oncancel=e=>{if(exporting)e.preventDefault()};
-$('omrcancel').onclick=()=>{host.omr.cancel();$('omr').close()};$('omr').oncancel=()=>host.omr.cancel();$('omrsite').onclick=()=>host.omr.site();$('omrchoose').onclick=async()=>{if(await host.omr.choose()){$('omr').close();toast('Audiveris ist eingerichtet. Importiere das Notenblatt jetzt noch einmal.')}};
+$('omrcancel').onclick=()=>{host.omr.cancel();$('omr').close()};$('omr').oncancel=()=>host.omr.cancel();
 $('side').onclick=()=>document.body.classList.toggle('wide');
 const toggleLook=()=>{const h=$('look').hidden=!$('look').hidden;$('lookbtn').setAttribute('aria-expanded',!h)};$('lookbtn').onclick=$('lookclose').onclick=toggleLook;
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
