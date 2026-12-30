@@ -1,5 +1,5 @@
 // Startet das echte Programm und prüft Aufnahme, Klang, Import und Video-Export.
-import {_electron as electron} from 'playwright-core';import assert from 'node:assert';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {zipSync,strToU8} from 'fflate';
+import {_electron as electron} from 'playwright-core';import assert from 'node:assert';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import http from 'node:http';import dgram from 'node:dgram';import {zipSync,strToU8} from 'fflate';
 const root=path.resolve(import.meta.dirname,'..'),out=path.join(root,'test/out');fs.mkdirSync(out,{recursive:true});
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'kr-')),video=path.join(out,'export.mp4');fs.rmSync(video,{force:true});
 const exe=process.env.KR_EXE;
@@ -48,6 +48,19 @@ try{
   const px=()=>p.evaluate(()=>kr.view.pad);assert.equal(await px(),0);await p.click('#handsbtn');await p.click('#fingbtn');await p.waitForTimeout(300);assert((await px())>20);
   const fi=await p.evaluate(()=>kr.player.notes.every(n=>n.finger>=1&&n.finger<=5&&(n.hand===0||n.hand===1)));assert(fi);await p.evaluate(()=>kr.sheet.want());await onLine();assert(await p.evaluate(()=>[...kr.sheet.score.marks].length>0));
   await p.evaluate(()=>{kr.player.seek(1500)});await p.waitForTimeout(500);await shot('8-haende');await p.click('#expbtn');await p.evaluate(()=>{document.querySelector('#toast span').textContent=''});await p.click('#pdf');await p.waitForFunction(()=>document.querySelector('#toast span').textContent.includes('Notenblatt gespeichert'));assert(fs.readFileSync(out+'/noten.pdf').length>8000);ok('Hände, Fingersatz und PDF mit Fingersatz');
+  // Lernmodus und LED-Streifen mit nachgebautem WLED-Controller
+  const udp=dgram.createSocket('udp4').unref();let strip=null;udp.on('message',m=>strip=m);await new Promise(r=>udp.bind(0,'127.0.0.1',r));
+  const web=http.createServer((q,a)=>a.end(q.url==='/json/info'?JSON.stringify({name:'Testleiste',udpport:udp.address().port,leds:{count:288}}):'{}'));await new Promise(r=>web.listen(0,'127.0.0.1',r));web.unref();
+  const lit=()=>{const o={};if(strip)for(let i=0;i<288;i++){const c=[...strip.subarray(4+i*3,7+i*3)];if(c.some(x=>x))o[i]=c.join()}return o},until=async(f,w)=>{for(let i=0;i<60;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}assert.fail(w+' '+JSON.stringify(lit()))};
+  await p.click('#setbtn');await p.click('#ledbtn');await p.fill('#ledhost','127.0.0.1:1');await p.click('#ledconnect');await p.waitForFunction(()=>document.querySelector('#ledmsg').textContent.includes('antwortet kein'));
+  await p.fill('#ledhost','http://127.0.0.1:'+web.address().port+'/');await p.click('#ledconnect');await p.waitForSelector('#ledset:not([hidden])');await until(()=>lit()[1]&&lit()[174]&&lit()[79],'Einrichtung');await p.waitForTimeout(150);await shot('9-led');await p.click('#led .main');
+  await p.evaluate(()=>{const e=[];for(const[t,n,d]of[[0,60,400],[0,48,900],[500,64,400],[1000,64,400]])e.push([t,0x90|(n<55?1:0),n,80],[t+d,0x80|(n<55?1:0),n,0]);e.sort((a,b)=>a[0]-b[0]);kr.player.load({id:'ueb',name:'Üben',events:e,duration:1500})});
+  const taste=(n,on)=>p.evaluate(([n,on])=>kr.handle([on?0x90:0x80,n,on?80:0],performance.now(),'midi'),[n,on]),st=()=>p.evaluate(()=>({i:kr.learn.run.idx,f:kr.learn.run.errors,pos:kr.player.pos}));
+  await p.click('#learn');await p.waitForFunction(()=>kr.player.pos===0,null,{timeout:9000});await p.waitForTimeout(400);assert.equal((await st()).pos,0);await until(()=>Object.values(lit()).includes('0,128,56')&&Object.values(lit()).includes('0,56,128'),'beide Hände');
+  await taste(61,1);await until(()=>Object.values(lit()).includes('128,0,0'),'falsche Taste');await shot('10-ueben');await taste(61,0);await taste(60,1);await p.waitForTimeout(100);assert.equal((await st()).i,0);await taste(48,1);assert.deepEqual((await st()).i,1);await taste(60,0);await taste(48,0);
+  await p.waitForFunction(()=>kr.player.pos===500);await taste(64,1);await taste(64,0);await p.waitForFunction(()=>kr.player.pos===1000);await taste(64,1);await taste(64,0);await p.waitForFunction(()=>document.querySelector('#toast span').textContent.includes('Geschafft! 67 %'));
+  await p.click('#toast button');await p.selectOption('#lhand','0');await p.waitForFunction(()=>kr.learn.run.hand===0&&kr.player.pos===0,null,{timeout:9000});await taste(60,1);await taste(60,0);assert.equal((await st()).i,1);assert(await p.evaluate(()=>kr.inst.p?.voices.size>0));
+  await p.click('#learn');await p.evaluate(()=>{kr.leds.c.on=false});udp.close();web.close();ok('Lernmodus wartet auf die richtigen Tasten, LED-Streifen zeigt sie an');
   // Aussehen
   await p.click('#lookbtn');await p.evaluate(()=>{document.querySelector('#list li:last-child .open').click()});
   await p.evaluate(()=>{const l=kr.recordings;kr.player.load(l.find(x=>x.name==='Testblatt'))});

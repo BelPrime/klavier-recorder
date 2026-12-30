@@ -45,7 +45,7 @@ export class Renderer{
     for(const[n,h]of this.hits){h.age+=dt;if(h.age>.5&&!active.has(n))this.hits.delete(n)}}
 
   // notes: Liste {n,v,t,end}; t: aktuelle Zeit in ms; rising: Live-Ansicht, Noten steigen auf
-  draw(g,{notes,t,dt,rising=false,held=[],running=true,score=null,hands=null}){
+  draw(g,{notes,t,dt,rising=false,held=[],running=true,score=null,hands=null,learn=null}){
     this.top=score?Math.round(this.h*this.look.sheetSize):0;
     const l=this.look,{w,h,y,u}=this,active=new Map(),top0=this.top,pps=(y-top0)/(l.seconds*1000);this.tracks=0;
     if(l.colors==='hands')for(const n of notes)if((n.track||0)+1>this.tracks)this.tracks=(n.track||0)+1;
@@ -55,7 +55,9 @@ export class Renderer{
       if(rising){const e=n.end??t;if(e<t-l.seconds*1000)continue;vis.push([n,y-(t-n.t)*pps,y-(t-e)*pps]);if(n.end==null)active.set(n.n,{c:this.color(n)})}
       else{if(n.t>t+l.seconds*1000)break;if(n.end<t)continue;vis.push([n,y-(n.end-t)*pps,y-(n.t-t)*pps]);if(n.t<=t&&running)active.set(n.n,{c:this.color(n)})}}
     for(const n of held)if(this.keys[n.n])active.set(n.n,{c:this.color(n)});
+    if(learn){active.clear();for(const n of held)if(this.keys[n.n])active.set(n.n,{c:this.color(n)})}
     if(dt)this.step(dt,active);
+    if(learn){for(const n of learn.need)active.set(n.n,{c:this.color(n)});for(const n of learn.wrong)if(this.keys[n])active.set(n,{c:[232,60,70]})}
     g.save();g.beginPath();g.rect(0,top0,w,y-top0);g.clip();
     const blend=light?'source-over':'lighter';
     if(l.fx.beam){g.globalCompositeOperation=blend;for(const[n,a]of active){const k=this.keys[n],gr=g.createLinearGradient(0,y,0,top0+(y-top0)*.12);gr.addColorStop(0,css(a.c,.34*l.amount+.08));gr.addColorStop(1,css(a.c,0));g.fillStyle=gr;g.fillRect(k.x-k.w*.15,0,k.w*1.3,y)}g.globalCompositeOperation='source-over'}

@@ -71,3 +71,6 @@ body.full #left,body.full header,body.full #look,body.full #bar{display:none}bod
 #audioin{display:grid;gap:4px}#audioin label{justify-content:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:6px;cursor:pointer;color:var(--text)}#audioin label:has(:checked){border-color:var(--note);background:var(--raise)}#audioin label.best{box-shadow:0 0 0 1px var(--note)}
 #audioin input{width:18px;height:18px;margin:0;flex:none}#audioin span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#audioin div{width:120px;height:8px;border-radius:4px;background:#0d1417;overflow:hidden;flex:none}#audioin div i{display:block;height:100%;width:0;background:var(--note)}
 dialog{max-height:92vh;overflow:auto}
+#learn[aria-pressed=true]{background:var(--note);color:#07211c;border-color:transparent;font-weight:600}#lstat{color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+#ledset{display:grid;gap:12px;border-top:1px solid var(--line);padding-top:14px}#ledset[hidden]{display:none}#led input[type=number]{width:90px}#ledhost{width:190px}#led input[type=number],#ledhost{min-height:34px;background:var(--raise);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+#led .check{justify-content:flex-start;color:var(--text)}

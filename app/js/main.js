@@ -4,6 +4,8 @@ import {INSTRUMENTS,loadInstrument,makeBus,Player} from './audio.js';
 import {capture,Monitor} from './capture.js';
 import {plan} from './fingering.js';
 import {Hands} from './hands.js';
+import {Learn} from './learn.js';
+import {DEFAULT as LED,KEYS,frame as ledFrame,packets} from './leds.js';
 import {Renderer,LOOK,PRESETS,preset,rangeOf} from './visual.js';
 import {buildScore,pages} from './score.js';
 import {exportVideo,LEAD} from './export.js';
@@ -34,8 +36,8 @@ const sink=()=>{const m=mode();return m==='off'||m==='original'?null:m.startsWit
 /* ---------- Wiedergabe ---------- */
 const player={rec:null,notes:[],pos:-LEAD,playing:false,speed:1,anchor:0,idx:0,hitIdx:0,timer:0,token:0,
   at(){return this.playing?this.pos+(now()-this.anchor)*this.speed:this.pos},
-  load(r){this.pause();this.token++;this.rec=r;this.notes=r?toNotes(r.events,r.duration):[];this.hands=null;this.pos=-LEAD;orig.load(r);view.reset()},
-  async play(){if(!this.rec||this.playing)return;const t=++this.token,m=mode();
+  load(r){this.pause();this.token++;this.rec=r;this.notes=r?toNotes(r.events,r.duration):[];this.hands=null;this.pos=-LEAD;learn.load();orig.load(r);view.reset()},
+  async play(){if(!this.rec||this.playing)return;learn.quiet();const t=++this.token,m=mode();
     try{if(m!=='off'&&m!=='original'&&!m.startsWith('out:'))await inst.use(m)}catch{return toast('Der Klang konnte nicht geladen werden.')}
     if(t!==this.token||rec.state||this.playing)return;if(this.pos>=this.rec.duration)this.pos=-LEAD;this.start()},
   start(){const ev=this.rec.events;this.anchor=now();this.playing=true;this.idx=ev.findIndex(e=>e[0]>=this.pos);if(this.idx<0)this.idx=ev.length;
@@ -45,15 +47,41 @@ const player={rec:null,notes:[],pos:-LEAD,playing:false,speed:1,anchor:0,idx:0,h
   tick(){const ev=this.rec.events,t=now(),s=sink();
     while(this.idx<ev.length){const e=ev[this.idx],due=this.anchor+(e[0]-this.pos)/this.speed;if(due>t+AHEAD)break;this.idx++;if(isOn(e)&&due<t-300)continue;s?.send(e,Math.max(t,due))}
     if(mode()==='original')this.sync();
-    if(this.at()>=this.rec.duration+1500){this.pause();this.pos=this.rec.duration;ui()}},
+    if(this.at()>=this.rec.duration+1500){this.pause();this.pos=learn.on?-LEAD:this.rec.duration;learn.restart();ui()}},
   sync(){const el=orig.el,want=orig.zero()+this.at()/1000; // der Ton führt, die Noten folgen
     if(el.ended||want<0||(el.duration&&want>=el.duration))return;
     if(el.paused){if(this.starting)return;this.starting=true;el.playbackRate=this.speed;el.preservesPitch=true;el.currentTime=want;const t=this.token;el.play().catch(()=>{}).finally(()=>{this.starting=false;if(!this.playing||t!==this.token)el.pause()});return}
     if(el.seeking)return;const d=(el.currentTime-want)*1000;if(Math.abs(d)>400)el.currentTime=want;else if(Math.abs(d)>4)this.anchor-=d/this.speed*(Math.abs(d)>60?1:.15)},
   halt(){this.playing=false;clearInterval(this.timer);orig.el.pause();inst.stop();midiOut.stop()},
-  pause(){this.token++;if(!this.playing)return;this.pos=Math.min(this.at(),this.rec.duration);this.halt();ui()},
-  seek(ms){if(!this.rec)return;const p=this.playing;if(p)this.halt();this.token++;this.pos=Math.max(-LEAD,Math.min(this.rec.duration,ms));view.reset();if(p)this.start()},
+  pause(){this.token++;if(!this.playing)return;this.pos=Math.min(this.at(),this.rec.duration);this.halt();learn.restart();ui()},
+  seek(ms){if(!this.rec)return;const p=this.playing;if(p)this.halt();this.token++;this.pos=Math.max(-LEAD,Math.min(this.rec.duration,ms));view.reset();if(p)this.start();else learn.restart()},
   setSpeed(v){if(this.playing){this.pos=this.at();this.anchor=now()}this.speed=v;orig.el.playbackRate=v}};
+
+/* ---------- Lernmodus ---------- */
+const heldKeys=()=>new Set([...live.down.values()].map(n=>n.n));
+const learn={on:false,run:null,hand:null,
+  load(){this.quiet();this.run=null;if(!player.rec)this.on=false},
+  restart(){this.quiet();if(this.on&&player.rec){split();if(!this.run||this.run.hand!==this.hand)this.run=new Learn(player.notes,this.hand);this.run.reset(player.pos,now())}},
+  async toggle(){this.on=!this.on;if(!this.on){this.quiet();this.run=null;return ui()}
+    player.pause();if(player.pos>=player.rec.duration)player.pos=-LEAD;this.restart();ui();if(!current)toast('Es ist kein E-Piano verbunden. Du kannst die Tasten auch mit der Maus spielen.');await this.sound()},
+  async sound(){const m=mode();try{if(this.hand!==null&&m!=='off'&&!m.startsWith('out:'))await inst.use(m==='original'?'piano':m)}catch{toast('Der Klang konnte nicht geladen werden.')}},
+  quiet(){if(this.run?.offs.length){this.run.offs=[];inst.stop();midiOut.stop()}},
+  note(n,ms){if(!this.on||!this.run||player.playing)return;if(this.run.note(n,ms,heldKeys())==='fertig'){const r=this.run,p=Math.round(100*r.clean/r.done);toast('Geschafft! '+p+' % der Anschläge waren sofort richtig'+(r.errors?', '+r.errors+(r.errors===1?' falsche Taste.':' falsche Tasten.'):'.'),'Noch einmal',()=>{if(learn.on)player.seek(-LEAD)})}},
+  tick(dt){const r=this.run;if(!this.on||!r||player.playing||dragging||document.querySelector('dialog[open]'))return;player.pos=r.move(player.pos,dt*1000,player.speed,player.rec.duration);
+    const m=mode(),s=m==='off'?null:m.startsWith('out:')?midiOut:inst;for(const e of r.backing(player.pos))s?.send(e,now()+5);
+    $('lstat').textContent=r.done+' / '+(r.steps.length-r.from)+(r.errors?', '+r.errors+' falsch':'')},
+  show(){return this.on&&this.run&&!player.playing?this.run.show(now(),heldKeys()):null}};
+
+/* ---------- LED-Streifen ---------- */
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const leds={c:{...LED,...JSON.parse(pref('led')||'{}')},last:null,sent:0,
+  save(){pref('led',JSON.stringify(this.c))},
+  tick(show){const c=this.c,test=$('led').open;if(!c.host||!c.count||!(c.on||test))return;const t=now();if(t-this.sent<24)return;const lit=new Map(),R=rgb(c.right),L=rgb(c.left),col=n=>(n.hand??(n.n>=look.split?0:1))?L:R;
+    if(test){const[lo,hi]=KEYS[c.keys];lit.set(lo,L);lit.set(60,[255,255,255]);lit.set(hi,R)}
+    else if(show){for(const n of show.need)lit.set(n.n,col(n));for(const n of show.wrong)lit.set(n,[255,0,0])}
+    else if(player.playing){const p=player.at();for(const n of player.notes){if(n.t>p)break;if(n.end>p&&(n.end-p>40||n.end-n.t<80))lit.set(n.n,col(n))}}
+    else for(const n of live.down.values())lit.set(n.n,col(n));
+    const b=ledFrame(lit,c),k=b.join();if(k===this.last&&t-this.sent<700)return;this.last=k;this.sent=t;for(const p of packets(b))host.led.send(c.host,c.port,p)}};
 
 /* ---------- Live-Spiel und Aufnahme ---------- */
 const live={notes:[],down:new Map(),pedal:false};
@@ -61,7 +89,7 @@ const rec={state:null,t0:0,events:[],id:null,created:0,timer:0};
 function handle(data,ms,src){
   const e=[0,...data];if(e[1]>=0xf0||e.length<3)return;const k=src+((e[1]&15)*128+e[2]);
   if(isOn(e)||isOff(e)){const o=live.down.get(k);if(o){o.end=ms;live.down.delete(k)}}
-  if(isOn(e)){const n={n:e[2],v:e[3],t:ms,end:null};live.down.set(k,n);live.notes.push(n);view.hit(n)}
+  if(isOn(e)){const n={n:e[2],v:e[3],t:ms,end:null};live.down.set(k,n);live.notes.push(n);view.hit(n);learn.note(n.n,ms)}
   if(isPedal(e))live.pedal=e[3]>=64;
   if(!rec.state)return;
   if(rec.state==='armed'){if(!isOn(e))return;
@@ -146,11 +174,12 @@ function buildLook(){
 
 /* ---------- Zeichnen ---------- */
 let lastFrame=now(),dragging=false,range=[21,108],rangeKey;
-function paint(dt){if(!W)return;if(player.rec&&(!player.hands||player.split!==look.split)){player.split=look.split;player.hands=new Hands(plan(player.notes,look.split))}
+function split(){if(player.rec&&(!player.hands||player.split!==look.split)){player.split=look.split;player.hands=new Hands(plan(player.notes,look.split));if(learn.on){learn.run=null;learn.restart()}}}
+function paint(dt){if(!W)return;split();learn.tick(dt);const show=learn.show();leds.tick(show);
   const key=(player.rec?.id||'')+look.range;if(key!==rangeKey){rangeKey=key;range=rangeOf(player.notes,look.range)}
   view.size(W,H,range);const held=[...live.down.values()];
   if(player.rec){const t=player.at();if(player.playing)while(player.hitIdx<player.notes.length&&player.notes[player.hitIdx].t<=t){const n=player.notes[player.hitIdx++];if(t-n.t<300)view.hit(n)}
-    view.draw(g,{notes:player.notes,t,dt,held,running:player.playing||t>0,score:sheet.now(),hands:player.hands})}
+    view.draw(g,{notes:player.notes,t,dt,held,running:player.playing||t>0,score:sheet.now(),hands:player.hands,learn:show})}
   else{const t=now();live.notes=live.notes.filter(n=>!n.end||n.end>t-look.seconds*1000-200);view.draw(g,{notes:live.notes,t,dt,rising:true,held})}}
 const fmt=ms=>{const s=Math.floor(Math.max(0,ms)/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 function frame(){const t=now(),dt=Math.min(.05,(t-lastFrame)/1000);lastFrame=t;if(!exporting)paint(dt);let p=live.pedal;
@@ -231,7 +260,8 @@ function hint(a,b){const h=$('hint');h.replaceChildren();if(a){const s=document.
 function ui(){const r=player.rec,busy=!!rec.state;
   $('rec').textContent=rec.state==='save'?'Wird gespeichert':busy?'Aufnahme beenden':'Aufnehmen';$('rec').classList.toggle('on',busy);$('rec').disabled=rec.state==='save';
   for(const id of['play','seek','name'])$(id).disabled=!r;for(const id of['import','demo','src'])$(id).disabled=busy;$('audioin').inert=busy;
-  $('play').textContent=player.playing?'Pause':'Abspielen';$('expbtn').hidden=!r;sheet.want();$('seek').max=r?Math.ceil(r.duration):1;
+  $('play').textContent=player.playing?'Pause':learn.on?'Vorspielen':'Abspielen';$('learn').disabled=!r||busy;$('learn').setAttribute('aria-pressed',learn.on);$('lhand').hidden=$('lstat').hidden=!learn.on;
+  $('ledstate').textContent=leds.c.host&&leds.c.on?'Eingerichtet, '+leds.c.count+' LEDs.':'Zeigt beim Üben und Abspielen direkt am Klavier, welche Taste dran ist.';$('expbtn').hidden=!r;sheet.want();$('seek').max=r?Math.ceil(r.duration):1;
   if(document.activeElement!==$('name')||!r)$('name').value=r?r.name:busy?'Neue Aufnahme':'';
   $('dot').classList.toggle('ok',!!current);$('devtext').textContent=current?current.name:'Kein E-Piano';
   $('midihelp').textContent=current?'Verbunden. Gespielte Tasten leuchten auf der Klaviatur auf.':'Schalte das E-Piano ein und verbinde es per USB. Es erscheint dann von selbst.';
@@ -247,6 +277,14 @@ function remove(x){const i=recordings.indexOf(x);recordings.splice(i,1);if(playe
 $('rec').onclick=()=>{if(rec.state)return stopRec();
   if(pref('toneingang')===null){$('setbtn').onclick();$('ask').hidden=false;return} // erst klären, woher der Ton kommt
   startRec()};
+$('learn').onclick=()=>learn.toggle();$('lhand').onchange=e=>{learn.hand=e.target.value===''?null:+e.target.value;learn.restart();learn.sound()};
+function ledUi(){const c=leds.c;$('ledhost').value=c.host;$('ledset').hidden=!c.count;$('ledon').checked=c.on;$('ledkeys').value=c.keys;$('ledfirst').value=c.first;$('ledlast').value=c.last;$('ledfirst').max=$('ledlast').max=c.count-1;$('ledright').value=c.right;$('ledleft').value=c.left;$('ledbright').value=c.bright}
+async function ledConnect(h){h=h.trim().replace(/^https?:\/\//i,'').replace(/\/.*$/,'');if(!h)return;$('ledmsg').textContent='Verbindung wird geprüft.';$('ledconnect').disabled=true;const i=await host.led.info(h);$('ledconnect').disabled=false;
+  if(!i){$('ledmsg').textContent='Unter dieser Adresse antwortet kein WLED-Controller. Prüfe, ob er eingeschaltet und im selben WLAN ist.';return}
+  const c=leds.c;if(c.count!==i.count){c.first=Math.min(1,i.count-1);c.last=Math.min(i.count-1,i.count>=170?174:i.count>=100?i.count-1:73)}Object.assign(c,{host:i.host,count:i.count,port:i.port,on:true});leds.last=null;leds.save();$('ledmsg').textContent='Verbunden mit „'+i.name+'“, '+i.count+' LEDs.';ledUi();ui()}
+$('ledbtn').onclick=()=>{$('settings').close();$('ledmsg').textContent='';ledUi();$('led').showModal()};$('ledconnect').onclick=()=>ledConnect($('ledhost').value);$('ledhost').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ledConnect(e.target.value)}};
+$('ledfind').onclick=async()=>{$('ledfind').disabled=true;$('ledmsg').textContent='Suche im WLAN läuft.';const l=await host.led.find().catch(()=>[]);$('ledfind').disabled=false;if(l.length)return ledConnect(l[0].host);$('ledmsg').textContent='Kein Controller gefunden. Trage die Adresse ein, die in der WLED-App steht.'};
+$('ledset').oninput=()=>{const c=leds.c,num=(id,v)=>{const x=$(id).valueAsNumber;return Number.isInteger(x)&&x>=0&&x<c.count?x:v};Object.assign(c,{on:$('ledon').checked,keys:+$('ledkeys').value,first:num('ledfirst',c.first),last:num('ledlast',c.last),right:$('ledright').value,left:$('ledleft').value,bright:+$('ledbright').value});leds.save();ui()};
 $('play').onclick=()=>player.playing?player.pause():player.play();
 $('seek').oninput=e=>{dragging=true;player.seek(+e.target.value);dragging=false};
 $('speed').onchange=e=>player.setSpeed(+e.target.value);
@@ -284,7 +322,7 @@ const mouseTo=n=>{if(n===mouse)return;for(const[k,d]of[[mouse,[0x80,mouse,0]],[n
 cv.onpointerdown=async e=>{const n=hitKey(e);if(n===null)return;cv.setPointerCapture(e.pointerId);const ready=mouseInst.p;if(!ready)mouseInst.use().catch(()=>{});mouseTo(n)};
 cv.onpointermove=e=>{if(mouse!==null)mouseTo(hitKey(e)??mouse)};cv.onpointerup=cv.onpointercancel=()=>mouseTo(null);
 
-window.kr={sheet,player,capture,rec,live,view,handle,importFiles,orig,inst,get recordings(){return recordings},get look(){return look},setLook,preset,exportVideo}; // für die automatischen Tests
+window.kr={learn,leds,sheet,player,capture,rec,live,view,handle,importFiles,orig,inst,get recordings(){return recordings},get look(){return look},setLook,preset,exportVideo}; // für die automatischen Tests
 (async()=>{buildLook();sounds();ui();requestAnimationFrame(frame);
   try{const l=await store('recordings','readonly',s=>s.getAll());recordings=[...recordings,...l.filter(x=>!recordings.some(r=>r.id===x.id))].sort((a,b)=>b.created-a.created)}catch{toast('Die gespeicherten Aufnahmen konnten nicht gelesen werden.')}
   ui();connect();const id=pref('toneingang');if(id)setInput(id);host.update.check()})();

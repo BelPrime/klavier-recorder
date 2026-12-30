@@ -4,6 +4,8 @@ import {transcribe} from '../app/js/notation.js';
 import {createRequire} from 'node:module';
 import {rangeOf} from '../app/js/visual.js';
 import {plan} from '../app/js/fingering.js';
+import {Learn} from '../app/js/learn.js';
+import {DEFAULT as LED,ledsFor,frame,packets} from '../app/js/leds.js';
 import {Hands,F,keyX} from '../app/js/hands.js';
 test('MIDI hin und zurück',()=>{const d=demo(),r=readMid(writeMid(d));assert.deepEqual(toNotes(r.events,0).map(n=>[n.n,n.v,Math.round(n.t),Math.round(n.end),n.track]),toNotes(d.events,0).map(n=>[n.n,n.v,Math.round(n.t),Math.round(n.end),n.track]))});
 test('MIDI mit Tempowechsel und Running Status',()=>{
@@ -40,3 +42,12 @@ test('Finger bleiben gleich lang, treffen ihre Tasten und springen nicht',()=>{c
   for(const[name,[c,d]]of Object.entries(sets)){const ns=mk(c,d),h=new Hands(ns);let miss=0,last=null,vmax=0,early=0;for(const n of ns.slice(0,-1)){const a=h.at(0,n.t+15,6),f=a.fingers[n.finger-1],p=a.pose,[x,y]=f.j[3];const X=p.x+Math.cos(p.a)*x-Math.sin(p.a)*y;miss=Math.max(miss,Math.abs(X-keyX(n.n)));if(!h.at(0,n.t+d*(name==='Oktaven'?.45:.6),6).fingers[n.finger-1].down)early++}
     for(let t=-300;t<c.length*d+400;t+=8){const a=h.at(0,t,6);bones(a);const tips=a.fingers.map(f=>{const[x,y]=f.j[3],p=a.pose;return[p.x+Math.cos(p.a)*x-Math.sin(p.a)*y,p.y+Math.sin(p.a)*x+Math.cos(p.a)*y]});if(last)tips.forEach((p,i)=>vmax=Math.max(vmax,Math.hypot(p[0]-last[i][0],p[1]-last[i][1])));last=tips}
     if(process.env.ZEIGEN)console.log(name,'daneben',miss.toFixed(2),'Schritt',vmax.toFixed(2),'zu früh los',early,'von',ns.length-1);assert(early<=ns.length*.1,name+' lässt zu früh los '+early);assert(miss<.35,name+' daneben '+miss);assert(vmax<1.5,name+' springt '+vmax)}});
+test('Lernmodus wartet, zählt Fehler und geht erst nach allen Tasten weiter',()=>{const n=(n,t,hand)=>({n,v:80,t,end:t+400,hand}),L=new Learn([n(60,0,0),n(48,10,1),n(62,500,0),n(62,1000,0),n(50,1000,1)]);
+  assert.equal(L.steps.length,3);let p=-2000;for(let i=0;i<400;i++)p=L.move(p,16,1,1400);assert.equal(p,0); // wartet am ersten Anschlag
+  assert.equal(L.note(61,1000,new Set([61])),'falsch');assert.deepEqual(L.show(1010,new Set([61])).wrong,[61]);assert.equal(L.note(60,1100,new Set([60])),'teil');assert.deepEqual(L.show(1200,new Set([60])).need.map(x=>x.n),[48]);assert.equal(L.note(48,1200,new Set([60,48])),'weiter');
+  for(let i=0;i<200;i++)p=L.move(p,16,1,1400);assert.equal(p,500);assert.equal(L.note(62,5000,new Set([62])),'weiter');assert.equal(L.show(5050,new Set([62])).need.length,0);assert.equal(L.show(5200,new Set([62])).need.length,2);
+  assert.equal(L.note(62,5300,new Set([62])),'teil');assert.equal(L.note(50,7000,new Set([50])),'teil');assert.equal(L.note(62,7100,new Set([50,62])),'fertig');assert.equal(L.errors,1);assert.equal(L.clean,2);
+  const R=new Learn([n(60,0,0),n(48,0,1),n(62,500,0)],0);assert.equal(R.steps[0].need.size,1);assert.equal(R.note(48,1,new Set),'andere Hand');assert.deepEqual(R.backing(0),[[0,0x90,48,80]]);assert.deepEqual(R.backing(450),[[0,0x80,48,0]])});
+test('LEDs sitzen über den Tasten und überschneiden sich nicht',()=>{const c={...LED,count:288};for(const[first,last]of[[1,174],[180,7]]){const seen=new Set();for(let k=21;k<=108;k++){const l=ledsFor(k,{...c,first,last});assert(l.length>=1&&l.length<=4,k+': '+l)}
+    for(let k=21;k<=108;k++)if(![1,3,6,8,10].includes(k%12))for(const i of ledsFor(k,{...c,first,last})){assert(!seen.has(i));seen.add(i)}assert(ledsFor(21,{...c,first,last}).includes(first)&&ledsFor(108,{...c,first,last}).includes(last))}
+  const f=frame(new Map([[21,[255,0,100]]]),{...c,bright:1}),p=packets(f);assert.equal(p.length,1);assert.deepEqual([...p[0].slice(0,4)],[4,2,0,0]);assert.deepEqual([...p[0].slice(4+3,4+6)],[255,0,100]);const q=packets(new Uint8Array(600*3));assert.deepEqual([...q[1].slice(0,4)],[4,2,1,233]);assert.equal(q[1].length,4+111*3)});

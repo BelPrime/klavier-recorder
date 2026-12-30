@@ -83,6 +83,9 @@
 </aside>
 <div id="bar">
   <button id="play" disabled>Abspielen</button>
+  <button id="learn" aria-pressed="false" disabled>Üben</button>
+  <select id="lhand" aria-label="Hand zum Üben" hidden><option value="">Beide Hände</option><option value="0">Rechte Hand</option><option value="1">Linke Hand</option></select>
+  <span id="lstat" hidden></span>
   <span id="time">0:00 / 0:00</span>
   <input id="seek" type="range" min="-2000" max="1" step="1" value="-2000" aria-label="Position" disabled>
   <span id="pedal">Pedal</span>
@@ -102,6 +105,28 @@
     <div id="audioin" role="radiogroup" aria-label="Audio-Eingang"></div>
     <p id="inhelp"></p>
     <label id="shiftrow" hidden>Ton verschieben<span class="pair"><input id="shift" type="range" min="-300" max="300" step="5"><output id="shiftout"></output></span></label></section>
+  <section><h3>LED-Streifen über den Tasten</h3>
+    <p id="ledstate"></p>
+    <button id="ledbtn" type="button">LED-Streifen einrichten</button></section>
+  <div class="actions"><button value="ok" class="main">Fertig</button></div>
+</form></dialog>
+
+<dialog id="led"><form method="dialog">
+  <h2>LED-Streifen</h2>
+  <p>Du brauchst einen Streifen mit einzeln steuerbaren LEDs (WS2812B) an einem Controller mit WLED im selben WLAN. Philips Hue kann keine einzelnen Tasten anzeigen.</p>
+  <label>Adresse<span class="pair"><input id="ledhost" type="text" placeholder="z. B. 192.168.1.50" spellcheck="false" autocomplete="off"><button id="ledfind" type="button">Suchen</button></span></label>
+  <button id="ledconnect" type="button">Verbinden</button>
+  <p id="ledmsg" role="status"></p>
+  <div id="ledset" hidden>
+    <label class="check"><input type="checkbox" id="ledon">LED-Streifen verwenden</label>
+    <label>Klavier<select id="ledkeys"><option value="88">88 Tasten</option><option value="76">76 Tasten</option><option value="73">73 Tasten</option><option value="61">61 Tasten</option></select></label>
+    <p>Jetzt leuchten die tiefste Taste, das mittlere C und die höchste Taste. Ändere die Zahlen, bis das Licht genau darüber sitzt.</p>
+    <label>LED über der tiefsten Taste<input type="number" id="ledfirst" min="0" step="1"></label>
+    <label>LED über der höchsten Taste<input type="number" id="ledlast" min="0" step="1"></label>
+    <label>Rechte Hand<input type="color" id="ledright"></label>
+    <label>Linke Hand<input type="color" id="ledleft"></label>
+    <label>Helligkeit<input type="range" id="ledbright" min=".05" max="1" step=".05"></label>
+  </div>
   <div class="actions"><button value="ok" class="main">Fertig</button></div>
 </form></dialog>
 

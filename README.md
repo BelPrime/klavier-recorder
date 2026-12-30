@@ -25,3 +25,9 @@ Herkunft der Klänge: [LIZENZEN.md](LIZENZEN.md)
 ## Hände und Fingersatz
 
 „Hände“ zeigt virtuelle Hände auf der Klaviatur, „Finger 1–5“ den vorgeschlagenen Fingersatz auf Balken, Händen, Notenblatt und PDF. Der Vorschlag ist berechnet (`app/js/fingering.js`, Spannweiten nach Parncutt u. a. 1997).
+
+## Üben und LED-Streifen
+
+„Üben“ wartet an jedem Anschlag, bis alle richtigen Tasten gespielt sind. Beide Hände oder eine Hand; die andere spielt dann das Programm.
+
+Ein LED-Streifen über den Tasten kann die Noten direkt am Klavier zeigen: WS2812B (5 V, 144 LEDs/m) an einem Controller mit [WLED](https://kno.wled.ge/) im selben WLAN. Einrichten unter „E-Piano und Ton“, „LED-Streifen einrichten“.

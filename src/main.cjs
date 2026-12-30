@@ -1,6 +1,6 @@
 'use strict';
 const {app,BrowserWindow,ipcMain,dialog,protocol,net,session,shell,nativeImage}=require('electron');
-const path=require('node:path'),fs=require('node:fs'),os=require('node:os'),{pathToFileURL}=require('node:url'),{spawn}=require('node:child_process');
+const path=require('node:path'),fs=require('node:fs'),dgram=require('node:dgram'),os=require('node:os'),{pathToFileURL}=require('node:url'),{spawn}=require('node:child_process');
 const {autoUpdater}=require('electron-updater'),{unzipSync,strFromU8}=require('fflate'),{extendShort,toPdf}=require('./notenblatt.cjs');
 const ROOT=path.join(__dirname,'..','app'),HOME='app://klavier/index.html';
 if(process.env.KR_PROFIL)app.setPath('userData',process.env.KR_PROFIL); // eigenes Profil für automatische Tests
@@ -79,6 +79,20 @@ ipcMain.handle('omr:run',async(e,name,bytes)=>{
     const files=find(out,/\.(mxl|musicxml|xml)$/i);
     return files.length?{skipped,files:files.map(f=>({name:path.basename(f),data:fs.readFileSync(f)}))}:{error:'nichts'};
   }catch(err){return {error:String(err.message)}}finally{omrProc=null;fs.rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:500},()=>{})}});
+
+/* ---------- LED-Streifen mit WLED ---------- */
+const HOST=/^[a-z0-9]([a-z0-9.-]{0,252}[a-z0-9])?(:\d{1,5})?$/i;let udp=null;
+function socket(){if(!udp){udp=dgram.createSocket('udp4');udp.on('error',()=>{try{udp.close()}catch{}udp=null});udp.unref()}return udp}
+async function ledInfo(host){if(!HOST.test(String(host)))return null;
+  try{const r=await fetch('http://'+host+'/json/info',{signal:AbortSignal.timeout(4000),redirect:'error'}),i=await r.json(),count=i?.leds?.count;
+    if(!Number.isInteger(count)||count<1||count>5000)return null;return {host:String(host),name:String(i.name||'WLED').slice(0,60),count,port:Number.isInteger(i.udpport)&&i.udpport>0&&i.udpport<65536?i.udpport:21324}}catch{return null}}
+ipcMain.handle('led:info',(e,host)=>ledInfo(host));
+ipcMain.on('led:send',(e,host,port,data)=>{if(!HOST.test(String(host))||!(port>0&&port<65536)||!(data instanceof Uint8Array)||data.length>1472)return;try{socket().send(data,port,String(host).split(':')[0],()=>{})}catch{}});
+// Sucht WLED-Geräte im eigenen Netz (mDNS-Frage nach _wled._tcp.local)
+ipcMain.handle('led:find',()=>new Promise(done=>{const s=dgram.createSocket('udp4'),ips=new Set(),q=Buffer.concat([Buffer.from([0,0,0,0,0,1,0,0,0,0,0,0]),...['_wled','_tcp','local'].map(x=>Buffer.concat([Buffer.from([x.length]),Buffer.from(x)])),Buffer.from([0,0,12,0x80,1])]);
+  const end=async()=>{try{s.close()}catch{}done((await Promise.all([...ips].slice(0,8).map(ledInfo))).filter(Boolean))};
+  s.on('error',end);s.on('message',(m,r)=>{if(m.includes('_wled'))ips.add(r.address)});
+  s.bind(0,()=>{const addrs=Object.values(os.networkInterfaces()).flat().filter(a=>a.family==='IPv4'&&!a.internal);const ask=()=>{for(const a of addrs)try{s.setMulticastInterface(a.address);s.send(q,5353,'224.0.0.251',()=>{})}catch{}};ask();setTimeout(ask,700);setTimeout(end,2200)})}));
 
 /* ---------- Updates ---------- */
 autoUpdater.autoDownload=false;autoUpdater.autoInstallOnAppQuit=true;
