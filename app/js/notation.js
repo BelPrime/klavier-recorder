@@ -1,5 +1,6 @@
 // Macht aus gespielten Noten eine Notenschrift (MusicXML): Schläge finden, runden, auf Hände und Stimmen verteilen.
 import {toNotes} from './midi.js';
+import {assignHands} from './fingering.js';
 const median=a=>[...a].sort((x,y)=>x-y)[a.length>>1];
 
 /* ---------- Schläge finden ---------- */
@@ -30,13 +31,6 @@ export function spell(n,key){const lo=key.fifths-(key.minor?2:4);let f=((n%12)*7
 const keyAlter=(step,k)=>{const i=LETTER.indexOf(step);return k>0&&i<k?1:k<0&&i>=7+k?-1:0};
 
 /* ---------- Verteilung auf die Hände ---------- */
-function hands(groups,split){ // groups: Anschläge zur gleichen Zeit, nach Zeit sortiert
-  let last=[split+9,split-10];
-  for(const g of groups){const ns=[...g].sort((a,b)=>a.n-b.n);let best=1e9,cut=0;
-    for(let c=0;c<=ns.length;c++){let k=0;ns.forEach((n,i)=>{const h=i<c?1:0;k+=Math.abs(n.n-last[h])+.5*Math.max(0,h?n.n-split:split-n.n)});
-      if(c>1)k+=5*Math.max(0,ns[c-1].n-ns[0].n-12);if(c<ns.length)k+=5*Math.max(0,ns.at(-1).n-ns[c].n-12);if(k<best){best=k;cut=c}}
-    ns.forEach((n,i)=>n.hand=i<cut?1:0);
-    for(const h of[0,1]){const x=ns.filter(n=>n.hand===h);if(x.length)last[h]=last[h]*.75+x.reduce((a,n)=>a+n.n,0)/x.length*.25}}}
 
 /* ---------- Umwandlung ---------- */
 // opt: bpm (0 = automatisch), meter '4/4', grid 8|16, pickup Schläge vor dem ersten Taktstrich, split
@@ -58,11 +52,10 @@ export function transcribe(rec,opt={}){
   for(const n of notes){n.b=toB(n.t);const k=Math.floor(n.b+.5/S);(byBeat.get(k)||byBeat.set(k,[]).get(k)).push(n.b-k)}
   if(U===12)for(const[k,f]of byBeat){let a=0,b=0,off=0;for(const x of f){a+=Math.abs(x*S-Math.round(x*S))/S;b+=Math.abs(x*3-Math.round(x*3))/3;const r=Math.round(x*3)%3;if(r&&Math.abs(x-Math.round(x*3)/3)<.09)off++}if(off&&b*1.6+.03<a)kind.set(k,3)}
   const snap=b=>{const k=Math.floor(b+.5/S),s=kind.get(k)||S;return k*U+Math.round((b-k)*s)*U/s};
-  const seen=new Set(),q=[];
+  const seen=new Set(),q=[];assignHands([...notes].sort((a,b)=>a.t-b.t),opt.split||60);
   for(const n of notes){n.p=snap(n.b);const k=n.p+'/'+n.n;if(seen.has(k))continue;seen.add(k);let e=snap(toB(n.end));const min=U/(kind.get(Math.floor(n.p/U))||S);const up=Math.ceil(e/U)*U;if(up-e<=U/4&&up-n.p>=U)e=up;n.e=Math.max(e,n.p+min);q.push(n)}
   if(q.length&&start===0){const s=Math.floor(q[0].p/M)*M;if(s>0)start=s}
-  q.sort((a,b)=>a.p-b.p||a.n-b.n);const groups=[];for(const n of q){if(groups.at(-1)?.[0].p===n.p)groups.at(-1).push(n);else groups.push([n])}
-  const tracks=new Set(q.map(n=>n.track));if(tracks.size===2)for(const n of q)n.hand=n.track%2;else hands(groups,opt.split||60);
+  q.sort((a,b)=>a.p-b.p||a.n-b.n);
   const key=findKey(q),end=q.reduce((a,n)=>Math.max(a,n.e),0),count=Math.max(1,Math.ceil((end-start)/M));
   // je Hand bis zu zwei Stimmen aus Akkorden
   const voices=[0,1].map(h=>{const g=[];for(const n of q)if(n.hand===h){if(g.at(-1)?.p===n.p)g.at(-1).notes.push(n);else g.push({p:n.p,notes:[n]})}

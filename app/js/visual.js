@@ -1,6 +1,6 @@
 // Zeichnet Tastatur, Noten, Effekte und Hintergrund. Vorschau und Video-Export benutzen dieselbe Klasse.
 export const LOOK={colors:'black',c1:'#74d6c2',c2:'#3fa7c4',split:60,style:'solid',radius:.35,glow:.35,seconds:3,
-  fx:{sparks:true,flare:true,ring:false,smoke:false,beam:false},amount:.6,bg:'color',b1:'#10181c',b2:'#1c3038',dim:.45,lines:true,felt:'#c23a43',range:'all',sheet:false,sheetSize:.26,sheetDark:false};
+  fx:{sparks:true,flare:true,ring:false,smoke:false,beam:false},amount:.6,bg:'color',b1:'#10181c',b2:'#1c3038',dim:.45,lines:true,felt:'#c23a43',range:'all',sheet:false,sheetSize:.26,sheetDark:false,hands:false,fingers:false,h1:'#ecd3bd',h2:'#ecd3bd',handAlpha:.88};
 export const PRESETS={
   'Klassisch':{},
   'Neon':{colors:'hands',c1:'#ff4fa3',c2:'#35c9ff',style:'neon',glow:.9,radius:.5,fx:{sparks:true,flare:true,ring:true,smoke:false,beam:true},amount:.7,bg:'gradient',b1:'#05050c',b2:'#17102e',lines:false,felt:'#35c9ff'},
@@ -22,13 +22,13 @@ export class Renderer{
   constructor(){this.look=LOOK;this.image=null;this.reset();this.seed=7}
   reset(){this.parts=[];this.hits=new Map();this.rings=[]}
   rnd(){this.seed=this.seed*16807%2147483647;return this.seed/2147483647}
-  size(w,h,range){const k=w+'/'+h+'/'+range;if(k===this.sized)return;this.sized=k;this.w=w;this.h=h;this.u=Math.min(w/1160,h/800);
+  size(w,h,range){const hands=this.look.hands,k=w+'/'+h+'/'+range+hands;if(k===this.sized)return;this.sized=k;this.w=w;this.h=h;this.u=Math.min(w/1160,h/800);
     let[lo,hi]=range;const whites=[];for(let n=lo;n<=hi;n++)if(!isBlack(n))whites.push(n);
-    const kw=w/whites.length;this.kh=Math.max(h*.08,Math.min(kw*6.2,h*.26));this.y=h-this.kh;this.top=0;this.keys=[];this.lo=lo;this.hi=hi;let x=0;
+    const kw=w/whites.length;this.kh=Math.max(h*.08,Math.min(kw*6.2,h*.26));this.pad=hands?Math.min(kw*4.4,h*.13):0;this.y=h-this.kh-this.pad;this.top=0;this.keys=[];this.lo=lo;this.hi=hi;let x=0;
     for(let n=lo;n<=hi;n++)if(isBlack(n))this.keys[n]={x:x-kw*.29,w:kw*.58,b:true};else{this.keys[n]={x,w:kw,b:false};x+=kw}}
   color(n){const l=this.look,a=hex(l.c1),b=hex(l.c2);switch(l.colors){
     case'single':return a;case'rainbow':return RAIN[n.n%12];case'velocity':return mix(a,b,Math.max(0,Math.min(1,(n.v-25)/90)));
-    case'hands':return(n.track!==undefined&&this.tracks>1?n.track%2===0:n.n>=l.split)?a:b;
+    case'hands':return(n.hand!==undefined?n.hand===0:n.track!==undefined&&this.tracks>1?n.track%2===0:n.n>=l.split)?a:b;
     default:return isBlack(n.n)?b:a}}
   hit(n){const k=this.keys?.[n.n];if(!k)return;const c=this.color(n),f=this.look.fx,x=k.x+k.w/2,p=.4+n.v/127;this.hits.set(n.n,{age:0,c,v:n.v});
     if(f.ring)this.rings.push({x,c,age:0,r:(26+30*p)*this.u*(1+this.look.amount)});
@@ -45,7 +45,7 @@ export class Renderer{
     for(const[n,h]of this.hits){h.age+=dt;if(h.age>.5&&!active.has(n))this.hits.delete(n)}}
 
   // notes: Liste {n,v,t,end}; t: aktuelle Zeit in ms; rising: Live-Ansicht, Noten steigen auf
-  draw(g,{notes,t,dt,rising=false,held=[],running=true,score=null}){
+  draw(g,{notes,t,dt,rising=false,held=[],running=true,score=null,hands=null}){
     this.top=score?Math.round(this.h*this.look.sheetSize):0;
     const l=this.look,{w,h,y,u}=this,active=new Map(),top0=this.top,pps=(y-top0)/(l.seconds*1000);this.tracks=0;
     if(l.colors==='hands')for(const n of notes)if((n.track||0)+1>this.tracks)this.tracks=(n.track||0)+1;
@@ -60,6 +60,7 @@ export class Renderer{
     const blend=light?'source-over':'lighter';
     if(l.fx.beam){g.globalCompositeOperation=blend;for(const[n,a]of active){const k=this.keys[n],gr=g.createLinearGradient(0,y,0,top0+(y-top0)*.12);gr.addColorStop(0,css(a.c,.34*l.amount+.08));gr.addColorStop(1,css(a.c,0));g.fillStyle=gr;g.fillRect(k.x-k.w*.15,0,k.w*1.3,y)}g.globalCompositeOperation='source-over'}
     for(const b of [false,true])for(const[n,top,bot]of vis)if(this.keys[n.n].b===b)this.bar(g,n,top,bot,active.has(n.n)&&bot>=y-1);
+    if(l.fingers&&!rising)for(const[n,top,bot]of vis)if(n.finger)this.number(g,n,Math.max(top,top0),Math.min(bot,y));
     g.globalCompositeOperation=blend;
     for(const p of this.parts){const a=1-p.age/p.life;if(p.smoke){const s=p.s*(1+p.age*1.6);g.globalAlpha=a*Math.min(1,p.age*4)*.17;g.drawImage(dot(p.c),p.x-s,p.y-s,s*2,s*2)}
       else{const s=p.s*3.2;g.globalAlpha=a;g.drawImage(dot(p.c),p.x-s,p.y-s,s*2,s*2);g.globalAlpha=a*.9;g.fillStyle=light?css(p.c):css(mix(p.c,WHITE,.65));g.fillRect(p.x-p.s/2,p.y-p.s/2,p.s,p.s)}}
@@ -67,7 +68,7 @@ export class Renderer{
     for(const r of this.rings){const p=r.age/.6,q=1-(1-p)**3;g.strokeStyle=css(r.c,(1-p)*.85);g.lineWidth=(3.2*(1-p)+.6)*u;g.beginPath();g.ellipse(r.x,y,r.r*q*1.5+1,r.r*q+1,0,Math.PI,2*Math.PI);g.stroke()}
     g.restore();
     if(score)score.draw(g,w,top0,t,{dark:l.sheetDark,accent:l.felt,u,color:m=>{const c=this.color(m),b=c[0]*.3+c[1]*.59+c[2]*.11;return css(!l.sheetDark&&b>120?mix(c,INK,1-120/b):l.sheetDark&&b<110?mix(c,WHITE,.4):c)}});
-    this.keyboard(g,active);
+    this.keyboard(g,active);if(hands&&l.hands)hands.draw(g,this,t,l);
     if(l.fx.flare){g.globalCompositeOperation=blend;for(const[n,hh]of this.hits){const k=this.keys[n];if(!k)continue;const on=active.has(n),e=Math.exp(-hh.age*7),s=(on?.5:0)+e*(on?.9:.6);
         const rx=(k.w*.9+34*u*s)*(1+l.amount*.6),ry=(12+22*s)*u*(1+l.amount*.6);g.globalAlpha=Math.min(1,s*(.45+l.amount*.5));g.drawImage(dot(hh.c),k.x+k.w/2-rx,y-ry,rx*2,ry*2);
         if(!light){g.globalAlpha*=.8;g.drawImage(dot(WHITE),k.x+k.w/2-rx*.5,y-ry*.45,rx,ry*.9)}}
@@ -87,11 +88,14 @@ export class Renderer{
       case'neon':g.fillStyle=css(mix(c,INK,.72),.85);g.fill();g.strokeStyle=css(mix(c,WHITE,on?.6:.15));g.lineWidth=2.4*u;g.stroke();break;
       default:g.fillStyle=css(c);g.fill()}
     g.shadowBlur=0;g.shadowColor='transparent'}
-  keyboard(g,active){const l=this.look,{y,h,kh,u}=this;g.fillStyle='#0b0d0e';g.fillRect(0,y,this.w,kh);
+  number(g,n,top,bot){const k=this.keys[n.n],u=this.u,s=Math.max(9*u,Math.min(k.w*.82,22*u)),x=k.x+k.w/2,y=Math.max(Math.min(bot-s*.62,bot-2*u),top+Math.min(s*.6,(bot-top)/2)); // Zahl unten im Balken
+    g.font=`700 ${s}px "Segoe UI",system-ui,sans-serif`;g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';const c=this.color(n),dark=c[0]*.3+c[1]*.59+c[2]*.11>120&&!['neon','glass'].includes(this.look.style);
+    g.lineWidth=s*.22;g.strokeStyle=dark?css(mix(c,WHITE,.35),.9):'rgba(0,0,0,.6)';g.strokeText(n.finger,x,y);g.fillStyle=dark?'#0b1114':'#fff';g.fillText(n.finger,x,y);g.textBaseline='alphabetic'}
+  keyboard(g,active){const l=this.look,{y,h,kh,u}=this;g.fillStyle='#0b0d0e';g.fillRect(0,y,this.w,kh+this.pad);if(this.pad){const gr=g.createLinearGradient(0,y+kh,0,h);gr.addColorStop(0,'#05080a');gr.addColorStop(.25,'#1b2429');gr.addColorStop(1,'#121a1e');g.fillStyle=gr;g.fillRect(0,y+kh,this.w,this.pad)}
     for(const b of [false,true])for(let n=this.lo;n<=this.hi;n++){const k=this.keys[n];if(k.b!==b)continue;const a=active.get(n);
       const H=b?kh*.63:kh-2*u,x=b?k.x:k.x+.5*u,w=b?k.w:k.w-1*u;g.beginPath();g.roundRect(x,y,w,H,[0,0,(b?3:4)*u,(b?3:4)*u]);
       if(a){const gr=g.createLinearGradient(0,y,0,y+H);gr.addColorStop(0,css(mix(a.c,WHITE,.25)));gr.addColorStop(1,css(b?mix(a.c,INK,.25):a.c));g.fillStyle=gr}else g.fillStyle=b?'#1a1c1e':'#f1f0ea';g.fill();
-      if(!b&&n%12===0&&k.w>13*u){g.fillStyle=a?'#10181c':'#5b6669';g.font=`${11*u}px "Segoe UI",system-ui,sans-serif`;g.textAlign='center';g.fillText('C'+(n/12-1),k.x+k.w/2,h-9*u)}}
+      if(!b&&n%12===0&&k.w>13*u){g.fillStyle=a?'#10181c':'#5b6669';g.font=`${11*u}px "Segoe UI",system-ui,sans-serif`;g.textAlign='center';g.fillText('C'+(n/12-1),k.x+k.w/2,y+kh-9*u)}}
     g.fillStyle=l.felt;g.fillRect(0,y-2*u,this.w,4*u)}}
 export function rangeOf(notes,mode){if(mode!=='played'||!notes.length)return[21,108];
   let lo=127,hi=0;for(const n of notes){lo=Math.min(lo,n.n);hi=Math.max(hi,n.n)}

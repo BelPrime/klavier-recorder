@@ -1,24 +1,36 @@
 // Mitlaufende Notenzeile: Verovio setzt das ganze Stück in eine Zeile, hier wird sie in Kacheln gezeichnet.
 import {readMusicXml} from './musicxml.js';
 import {transcribe} from './notation.js';
+import {toNotes} from './midi.js';
+import {plan} from './fingering.js';
 let worker,next=1;const waiting=new Map();
 function engrave(xml,mode){worker??=Object.assign(new Worker('dist/score-worker.js'),{onmessage:({data})=>{const w=waiting.get(data.id);waiting.delete(data.id);data.error?w.no(Error(data.error)):w.ok(data.pages)},
     onerror:()=>{for(const w of waiting.values())w.no(Error('Notensatz nicht verfügbar'));waiting.clear();worker=null}});
   return new Promise((ok,no)=>{const id=next++;waiting.set(id,{ok,no});worker.postMessage({id,xml,mode})})}
 const enc=s=>new TextEncoder().encode(s);
 // Noten eines Stücks: aus dem Notenblatt selbst oder aus dem Gespielten umgerechnet
-export function notate(rec,split){
-  if(rec.xml){const s=readMusicXml(enc(rec.xml)).score;return {...s,xml:clean(s.xml,rec.name)}}
-  return transcribe(rec,{...rec.sheet,split})}
+export function notate(rec,split,fingers){let s;
+  if(rec.xml){s=readMusicXml(enc(rec.xml)).score;s={...s,xml:clean(s.xml,rec.name)}}else s=transcribe(rec,{...rec.sheet,split});
+  return fingers?{...s,xml:number(s,rec,split)}:s}
+function number({xml,marks},rec,split){ // schreibt den Fingersatz als Zahlen in die Noten
+  const at=new Map();for(const n of plan(toNotes(rec.events,rec.duration),split))if(n.finger){if(!at.has(n.n))at.set(n.n,[]);at.get(n.n).push(n)}
+  const d=new DOMParser().parseFromString(xml,'application/xml'),els=new Map(),mk=n=>d.createElement(n),done=new Set(),kid=(e,...n)=>[...e.children].find(c=>n.includes(c.localName));
+  for(const e of d.getElementsByTagName('note'))els.set(e.getAttribute('id'),e);
+  for(const e of[...d.getElementsByTagName('fingering')])e.remove();
+  for(const m of marks){const e=els.get(m.id);if(!e||done.has(m.id))continue;done.add(m.id);if([...e.children].some(c=>c.localName==='tie'&&c.getAttribute('type')==='stop'))continue;
+    let f=null,b=60;for(const n of at.get(m.n)||[]){const x=Math.abs(n.t-m.t);if(x<b){b=x;f=n}}if(!f)continue;
+    let no=kid(e,'notations');if(!no){no=mk('notations');e.insertBefore(no,kid(e,'lyric','play','listen')||null)}
+    let te=kid(no,'technical');if(!te){te=mk('technical');no.append(te)}const fi=mk('fingering');fi.setAttribute('placement',f.hand?'below':'above');fi.textContent=f.finger;te.append(fi)}
+  return new XMLSerializer().serializeToString(d)}
 function clean(xml,name){const d=new DOMParser().parseFromString(xml,'application/xml'),r=d.documentElement,mk=(n,t)=>{const e=d.createElement(n);if(t!==undefined)e.textContent=t;return e};
   for(const n of['credit','movement-title','movement-number'])for(const e of[...r.getElementsByTagName(n)])e.remove();
   [...r.children].find(e=>e.localName==='work')?.remove();const w=mk('work');w.append(mk('work-title',name));r.prepend(w);
   for(const e of r.querySelectorAll('part-name,part-abbreviation,part-name-display,part-abbreviation-display'))e.textContent='';
   return new XMLSerializer().serializeToString(d)}
-export async function pages(rec,split){return engrave(notate(rec,split).xml,'pages')}
+export async function pages(rec,split,fingers){return engrave(notate(rec,split,fingers).xml,'pages')}
 
-export async function buildScore(rec,split){
-  const {xml,marks,played,bpm,auto}=notate(rec,split),svg=(await engrave(xml,'line'))[0];
+export async function buildScore(rec,split,fingers){
+  const {xml,marks,played,bpm,auto}=notate(rec,split,fingers),svg=(await engrave(xml,'line'))[0];
   const box=document.createElement('div');box.style.cssText='position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;contain:strict;width:10px;height:10px;overflow:hidden';box.innerHTML=svg;document.body.append(box);
   try{const root=box.querySelector('svg'),o=root.getBoundingClientRect(),rel=e=>{const b=e.getBoundingClientRect();return{x:b.left-o.left,y:b.top-o.top,w:b.width,h:b.height}};
     const ms=[...root.querySelectorAll('g.measure')],bars=ms.map(m=>{const st=m.querySelector('g.staff > path'),a=rel(st||m),f=rel(m);return{x:a.x,x1:a.x+a.w,fx:f.x,fx1:f.x+f.w}}),all=rel(root.querySelector('g.page-margin'));

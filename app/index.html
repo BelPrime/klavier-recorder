@@ -10,6 +10,7 @@
 <aside id="left">
   <h1>Klavier-Recorder</h1>
   <button id="rec">Aufnehmen</button>
+  <button id="src"><i></i><span></span></button>
   <h2>Aufnahmen und Stücke</h2>
   <div id="empty"><p>Hier erscheint alles, was du aufnimmst oder importierst.</p><button id="demo">Beispiel laden</button></div>
   <ul id="list"></ul>
@@ -19,6 +20,8 @@
   <button id="side" aria-label="Seitenleiste ein- oder ausblenden" title="Seitenleiste ein- oder ausblenden">☰</button>
   <input id="name" aria-label="Name des Stücks" disabled>
   <button id="sheetbtn" aria-pressed="false">Notenblatt</button>
+  <button id="handsbtn" aria-pressed="false">Hände</button>
+  <button id="fingbtn" aria-pressed="false" title="Fingersatz 1 bis 5 anzeigen">Finger 1–5</button>
   <button id="expbtn" hidden popovertarget="expmenu">Exportieren</button>
   <div id="expmenu" popover><button id="video">Video (MP4)</button><button id="pdf">Noten (PDF)</button><button id="midi">MIDI-Datei</button></div>
   <button id="lookbtn" aria-expanded="false">Aussehen</button>
@@ -38,6 +41,13 @@
         <label>Taktart<select id="smeter"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option></select></label>
         <label>Auftakt<select id="spickup"></select></label>
         <label>Kleinste Note<select id="sgrid"><option value="16">Sechzehntel</option><option value="8">Achtel</option></select></label></div>
+    </fieldset>
+    <fieldset><legend>Hände und Fingersatz</legend>
+      <label class="check"><input type="checkbox" data-k="hands">Virtuelle Hände</label>
+      <label class="check"><input type="checkbox" data-k="fingers">Fingerzahlen 1 bis 5</label>
+      <label>Rechte Hand<input type="color" data-k="h1"></label>
+      <label>Linke Hand<input type="color" data-k="h2"></label>
+      <label>Deckkraft<input type="range" min=".2" max="1" step=".01" data-k="handAlpha"></label>
     </fieldset>
     <fieldset><legend>Fallende Noten</legend>
       <label>Farben<select data-k="colors"><option value="black">Weiße und schwarze Tasten</option><option value="hands">Rechte und linke Hand</option><option value="single">Eine Farbe</option><option value="velocity">Nach Anschlagstärke</option><option value="rainbow">Jeder Ton eine Farbe</option></select></label>
@@ -87,9 +97,10 @@
     <label>E-Piano<select id="input"></select></label>
     <p id="midihelp"></p></section>
   <section><h3>Originalton deines Klaviers</h3>
-    <p>Wähle den Eingang, an dem der Klavierton ankommt: den USB-Ton des E-Pianos, ein Kabel vom Kopfhörerausgang oder ein Mikrofon. Der Ton wird dann bei jeder Aufnahme mitgeschnitten.</p>
-    <label>Audio-Eingang<select id="audioin"><option value="">Nicht aufnehmen</option></select></label>
-    <div id="meterrow" hidden><span>Pegel</span><div id="meter"><i></i></div><span id="metertext"></span></div>
+    <p id="ask" hidden>Lege vor der ersten Aufnahme fest, woher der Klavierton kommt. Klicke danach noch einmal auf „Aufnehmen“.</p>
+    <p>Spiel jetzt ein paar Töne auf dem Klavier. Wähle den Eingang, dessen Balken dabei ausschlägt.</p>
+    <div id="audioin" role="radiogroup" aria-label="Audio-Eingang"></div>
+    <p id="inhelp"></p>
     <label id="shiftrow" hidden>Ton verschieben<span class="pair"><input id="shift" type="range" min="-300" max="300" step="5"><output id="shiftout"></output></span></label></section>
   <div class="actions"><button value="ok" class="main">Fertig</button></div>
 </form></dialog>

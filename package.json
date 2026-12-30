@@ -1,7 +1,7 @@
 {
   "name": "klavier-recorder",
   "productName": "Klavier-Recorder",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Klavierspiel aufnehmen und als fallende Noten ansehen",
   "author": "BelPrime",
   "private": true,

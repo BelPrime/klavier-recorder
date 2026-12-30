@@ -21,3 +21,7 @@ Nimmt dein E-Piano über MIDI auf, auf Wunsch mit dem Originalton, und zeigt das
 Neue Version veröffentlichen: `version` in `package.json` erhöhen und auf `main` pushen. GitHub Actions baut, testet und veröffentlicht sie. Der Update-Knopf im Programm findet sie danach.
 
 Herkunft der Klänge: [LIZENZEN.md](LIZENZEN.md)
+
+## Hände und Fingersatz
+
+„Hände“ zeigt virtuelle Hände auf der Klaviatur, „Finger 1–5“ den vorgeschlagenen Fingersatz auf Balken, Händen, Notenblatt und PDF. Der Vorschlag ist berechnet (`app/js/fingering.js`, Spannweiten nach Parncutt u. a. 1997).

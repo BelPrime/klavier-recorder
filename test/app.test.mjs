@@ -12,8 +12,8 @@ try{
   const m=await p.evaluate(()=>navigator.requestMIDIAccess().then(m=>'frei, Eingänge: '+m.inputs.size,e=>e.name));
   if(process.platform==='win32')assert.match(m,/^frei/);else assert.notEqual(m,'NotAllowedError');ok('MIDI-Zugriff '+m); // unter Linux fehlt oft nur das MIDI-System
   // Aufnahme mit Originalton
-  await p.click('#setbtn');await p.waitForFunction(()=>document.querySelectorAll('#audioin option').length>1);
-  await p.selectOption('#audioin',{index:1});await p.waitForFunction(()=>kr.capture.ring.length>20);await p.waitForTimeout(600);await shot('2-einstellungen');await p.click('#settings .main');
+  await p.click('#rec');assert(await p.isVisible('#ask'));assert.equal(await p.evaluate(()=>kr.rec.state||null),null);await p.waitForFunction(()=>document.querySelectorAll('#audioin input').length>1);
+  await p.waitForSelector('#audioin label.best');ok('Erste Aufnahme fragt nach dem Originalton, Pegel schlägt aus');await p.click('#audioin label.best');await p.waitForFunction(()=>kr.capture.ring.length>20);await p.waitForTimeout(600);await shot('2-einstellungen');await p.click('#settings .main');assert.match(await p.textContent('#src'),/^\s*Originalton: .*Fake/);
   await p.click('#rec');
   await p.evaluate(async()=>{const w=ms=>new Promise(r=>setTimeout(r,ms)),k=(...d)=>kr.handle(d,performance.now(),'midi');k(0x90,60,80);await w(600);k(0xb0,64,127);k(0x80,60,0);k(0x90,66,110);await w(900);k(0x80,66,0);k(0xb0,64,0);k(0x90,72,60);await w(700)});
   await shot('3-aufnahme');await p.click('#rec');await p.waitForFunction(()=>kr.player.rec);
@@ -44,6 +44,10 @@ try{
   await p.evaluate(()=>{const r=kr.recordings.find(x=>x.audio);kr.player.load(r);kr.player.seek(0);return kr.sheet.want()});await onLine();await p.waitForFunction(()=>[...kr.sheet.score.sets.values()].some(s=>s.get(0)?.img));await p.waitForTimeout(100);
   await shot('7-notenzeile-aufnahme');
   await p.evaluate(()=>{kr.player.load(kr.recordings[0]);document.querySelector('#expbtn').click()});await p.click('#pdf');await p.waitForFunction(()=>document.querySelector('#toast span').textContent.includes('Notenblatt gespeichert'));const pdf=fs.readFileSync(out+'/noten.pdf');assert(pdf.subarray(0,4).toString()==='%PDF'&&pdf.length>8000);ok('Noten-PDF '+pdf.length+' Byte');
+  // Hände und Fingersatz
+  const px=()=>p.evaluate(()=>kr.view.pad);assert.equal(await px(),0);await p.click('#handsbtn');await p.click('#fingbtn');await p.waitForTimeout(300);assert((await px())>20);
+  const fi=await p.evaluate(()=>kr.player.notes.every(n=>n.finger>=1&&n.finger<=5&&(n.hand===0||n.hand===1)));assert(fi);await p.evaluate(()=>kr.sheet.want());await onLine();assert(await p.evaluate(()=>[...kr.sheet.score.marks].length>0));
+  await p.evaluate(()=>{kr.player.seek(1500)});await p.waitForTimeout(500);await shot('8-haende');await p.click('#expbtn');await p.evaluate(()=>{document.querySelector('#toast span').textContent=''});await p.click('#pdf');await p.waitForFunction(()=>document.querySelector('#toast span').textContent.includes('Notenblatt gespeichert'));assert(fs.readFileSync(out+'/noten.pdf').length>8000);ok('Hände, Fingersatz und PDF mit Fingersatz');
   // Aussehen
   await p.click('#lookbtn');await p.evaluate(()=>{document.querySelector('#list li:last-child .open').click()});
   await p.evaluate(()=>{const l=kr.recordings;kr.player.load(l.find(x=>x.name==='Testblatt'))});
