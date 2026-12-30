@@ -1,7 +1,7 @@
 'use strict';
-const {app,BrowserWindow,ipcMain,dialog,protocol,net,session,shell}=require('electron');
+const {app,BrowserWindow,ipcMain,dialog,protocol,net,session,shell,nativeImage}=require('electron');
 const path=require('node:path'),fs=require('node:fs'),os=require('node:os'),{pathToFileURL}=require('node:url'),{spawn}=require('node:child_process');
-const {autoUpdater}=require('electron-updater');
+const {autoUpdater}=require('electron-updater'),{unzipSync,strFromU8}=require('fflate'),{extendShort,toPdf}=require('./notenblatt.cjs');
 const ROOT=path.join(__dirname,'..','app'),HOME='app://klavier/index.html';
 if(process.env.KR_PROFIL)app.setPath('userData',process.env.KR_PROFIL); // eigenes Profil für automatische Tests
 protocol.registerSchemesAsPrivileged([{scheme:'app',privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}}]);
@@ -52,11 +52,24 @@ ipcMain.handle('omr:cancel',stopOmr);
 ipcMain.handle('omr:run',async(e,name,bytes)=>{
   if(!fs.existsSync(OMR))return {error:'fehlt'};
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'klavier-noten-')),src=path.join(dir,'noten'+path.extname(String(name)).toLowerCase().replace(/[^.a-z]/g,''));
-  try{fs.writeFileSync(src,bytes);omrStopped=false;
-    await new Promise((ok,no)=>{omrProc=spawn(OMR,['-batch','-transcribe','-export','-output',dir,'--',src],{windowsHide:true,stdio:'ignore'});omrProc.on('error',no);omrProc.on('exit',ok)});
+  const out=path.join(dir,'aus'),pre=path.join(dir,'vor');
+  const run=(...args)=>omrStopped?Promise.resolve():new Promise((ok,no)=>{omrProc=spawn(OMR,['-batch',...args],{windowsHide:true,stdio:'ignore'});omrProc.on('error',no);omrProc.on('exit',ok)});
+  const find=(d,re)=>fs.existsSync(d)?fs.readdirSync(d,{recursive:true}).map(String).filter(f=>re.test(f)).sort((a,b)=>a.localeCompare(b,'de',{numeric:true})).map(f=>path.join(d,f)):[];
+  try{fs.writeFileSync(src,bytes);omrStopped=false;let input=src;
+    // 1. Seiten einlesen und zu kurze Notenzeilen verlängern, die Audiveris sonst weglässt
+    await run('-step','BINARY','-output',pre,'--',src);
+    const book=find(pre,/\.omr$/i)[0];
+    if(book&&!omrStopped)try{const zip=unzipSync(fs.readFileSync(book),{filter:f=>/BINARY\.png$/.test(f.name)});
+      const pages=Object.keys(zip).sort((a,b)=>a.localeCompare(b,'de',{numeric:true})).map(k=>{const im=nativeImage.createFromBuffer(Buffer.from(zip[k])),{width:w,height:h}=im.getSize(),b=im.toBitmap(),px=new Uint8Array(w*h);for(let i=0;i<px.length;i++)px[i]=b[i*4]<128?1:0;return {w,h,px}});
+      if(pages.length&&pages.every(p=>p.w)&&extendShort(pages)){input=path.join(dir,'noten-lang.pdf');fs.writeFileSync(input,toPdf(pages))}}catch(err){console.warn('Vorbereitung übersprungen:',err.message)}
+    // 2. Noten erkennen
+    await run('-transcribe','-export','-output',out,'--',input);
+    // 3. Eine Seite ohne Noten bricht den Export ab. Dann die übrigen Seiten ausgeben.
+    const read=find(out,/\.omr$/i)[0];if(!find(out,/\.mxl$/i).length&&read)await run('-export','-output',out,'--',read);
     if(omrStopped)return {error:'abbruch'};
-    const files=fs.readdirSync(dir,{recursive:true}).map(String).filter(f=>/\.(mxl|musicxml|xml)$/i.test(f)).sort((a,b)=>a.localeCompare(b,'de',{numeric:true}));
-    return files.length?{files:files.map(f=>({name:path.basename(f),data:fs.readFileSync(path.join(dir,f))}))}:{error:'nichts'};
+    let skipped=[];if(read)try{const x=strFromU8(unzipSync(fs.readFileSync(read),{filter:f=>f.name==='book.xml'})['book.xml']);skipped=[...x.matchAll(/<sheet\b[^>]*>/g)].filter(m=>/invalid="true"/.test(m[0])).map(m=>+m[0].match(/number="(\d+)"/)[1])}catch{}
+    const files=find(out,/\.(mxl|musicxml|xml)$/i);
+    return files.length?{skipped,files:files.map(f=>({name:path.basename(f),data:fs.readFileSync(f)}))}:{error:'nichts'};
   }catch(err){return {error:String(err.message)}}finally{omrProc=null;fs.rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:500},()=>{})}});
 
 /* ---------- Updates ---------- */

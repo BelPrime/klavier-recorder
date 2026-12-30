@@ -154,7 +154,7 @@ async function omr(f,base){const d=$('omr');
   if(r.error==='abbruch')return;
   if(r.error==='fehlt')return toast('Die Notenerkennung fehlt. Installiere den Klavier-Recorder neu.');
   let n=0;for(const x of r.files||[])try{const{title,...data}=readMusicXml(x.data);add((title||base)+(r.files.length>1?' ('+(n+1)+')':''),data);n++}catch(e){console.warn(e)}
-  toast(n?'Noten erkannt. Prüfe das Ergebnis, denn die Erkennung macht Fehler.':'Auf „'+f.name+'“ wurden keine Noten erkannt. Ein gerader, scharfer Scan mit 300 dpi hilft meistens.')}
+  const sk=r.skipped||[];toast(n?'Noten erkannt. Prüfe das Ergebnis, denn die Erkennung macht Fehler.'+(sk.length?' Ohne erkannte Noten: Seite '+sk.join(', ')+'.':''):'Auf „'+f.name+'“ wurden keine Noten erkannt. Ein gerader, scharfer Scan mit 300 dpi hilft meistens.')}
 
 /* ---------- Video-Export ---------- */
 let exporting=null;

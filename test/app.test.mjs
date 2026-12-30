@@ -50,7 +50,11 @@ try{
     await p.setInputFiles('#file',root+'/test/notenblatt.pdf');await p.waitForSelector('#omr[open]');await p.waitForTimeout(3000);await p.click('#omrcancel');await p.waitForTimeout(1500);assert.equal(await p.evaluate(()=>kr.recordings.length),3);ok('PDF-Erkennung abgebrochen');
     const t=Date.now();await p.setInputFiles('#file',root+'/test/notenblatt.pdf');await p.waitForFunction(()=>kr.recordings.length===4||document.querySelector('#toast span').textContent.includes('keine Noten'),null,{timeout:150000});
     const hand=h=>p.evaluate(h=>kr.player.notes.filter(n=>n.track===h).map(n=>n.n).join(),h);
-    assert.equal(await hand(0),'64,64,65,67,67,65,64,62,60,60,62,64,64,62,62,60,64,64,65,67,67,65,64,62,60,60,62,64,62,60,60,60');assert.equal(await hand(1),'48,52,43,43,48,52,43,43,48,52,43,43,48,52,43,43');songs=4;ok(`Noten aus PDF gelesen in ${((Date.now()-t)/1000).toFixed(0)} s`)}
+    assert.equal(await hand(0),'64,64,65,67,67,65,64,62,60,60,62,64,64,62,62,60,64,64,65,67,67,65,64,62,60,60,62,64,62,60,60,60');assert.equal(await hand(1),'48,52,43,43,48,52,43,43,48,52,43,43,48,52,43,43');songs=4;ok(`Noten aus PDF gelesen in ${((Date.now()-t)/1000).toFixed(0)} s`)
+    // drei Seiten: volle Seite, einzelner kurzer Takt, Seite ohne Noten
+    await p.setInputFiles('#file',root+'/test/mehrseitig.pdf');await p.waitForFunction(()=>kr.recordings.length===5||document.querySelector('#toast span').textContent.includes('keine Noten'),null,{timeout:150000});songs=5;
+    assert.equal(await hand(0),'64,64,65,67,67,65,64,62,60,60,62,64,64,62,62,60,64,64,65,67,67,65,64,62,60,60,62,64,62,60,60,60,72,67');assert.equal(await hand(1),'48,52,43,43,48,52,43,43,48,52,43,43,48,52,43,43,48');
+    assert.match(await p.evaluate(()=>document.querySelector('#toast span').textContent),/Seite 3/);ok('kurze letzte Zeile gelesen, Seite ohne Noten übersprungen')}
   // Neustart: alles noch da
   await app.close();app=await launch();p=await app.firstWindow();watch(p);await p.waitForFunction(n=>window.kr?.recordings.length===n,songs);assert.equal(await p.evaluate(()=>kr.recordings.filter(r=>r.audio?.blob.size>1000).length),1);assert.equal(await p.evaluate(()=>kr.look.c1),'#ff4fa3');ok('Aufnahmen und Aussehen überstehen einen Neustart');
   assert.deepEqual(errs,[]);console.log('Alles bestanden');
