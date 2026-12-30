@@ -1,0 +1,22 @@
+# Klavier-Recorder
+
+Nimmt dein E-Piano über MIDI auf, auf Wunsch mit dem Originalton, und zeigt das Stück als fallende Noten.
+
+**[Neueste Version für Windows herunterladen](https://github.com/BelPrime/klavier-recorder/releases/latest/download/Klavier-Recorder-Setup.exe)**
+
+- Klang: Originalton, Konzertflügel, Trompete, Orgel, Geige, Harfe oder das E-Piano selbst
+- Aussehen: Vorlagen, Notenform, Farben, Effekte beim Anschlag, eigener Hintergrund
+- Import: MIDI (`.mid`), MusicXML (`.musicxml`, `.mxl`), dazu PDF und Fotos mit dem kostenlosen Programm [Audiveris](https://github.com/Audiveris/audiveris/releases/latest)
+- Export: Video (`.mp4`) und MIDI
+
+## Entwickeln
+
+    npm install
+    npm start          # Programm starten
+    npm test           # schnelle Tests
+    npm run build && npm run test:app   # Test im echten Programm
+    npm run dist       # Installationsdatei unter Windows bauen
+
+Neue Version veröffentlichen: `version` in `package.json` erhöhen und auf `main` pushen. GitHub Actions baut, testet und veröffentlicht sie. Der Update-Knopf im Programm findet sie danach.
+
+Herkunft der Klänge: [LIZENZEN.md](LIZENZEN.md)

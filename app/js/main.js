@@ -1,0 +1,248 @@
+import {isOn,isOff,isPedal,bytes,toNotes,finish,writeMid,readMid,demo} from './midi.js';
+import {readMusicXml} from './musicxml.js';
+import {INSTRUMENTS,loadInstrument,makeBus,Player} from './audio.js';
+import {capture} from './capture.js';
+import {Renderer,LOOK,PRESETS,preset,rangeOf} from './visual.js';
+import {exportVideo,LEAD} from './export.js';
+const $=id=>document.getElementById(id),now=()=>performance.now(),host=window.host;
+const pref=(k,v)=>v===undefined?localStorage.getItem(k):localStorage.setItem(k,v);
+
+/* ---------- Speicher ---------- */
+const db=new Promise((ok,no)=>{const r=indexedDB.open('klavier-recorder',1);r.onupgradeneeded=()=>{r.result.createObjectStore('recordings',{keyPath:'id'});r.result.createObjectStore('kv')};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+async function store(name,mode,fn){const d=await db;return new Promise((ok,no)=>{const tx=d.transaction(name,mode),q=fn(tx.objectStore(name));tx.oncomplete=()=>ok(q.result);tx.onerror=tx.onabort=()=>no(tx.error)})}
+const save=r=>store('recordings','readwrite',s=>s.put(r)).catch(()=>toast('Die Aufnahme konnte nicht gespeichert werden. Prüfe, ob auf der Festplatte noch Platz ist.'));
+
+/* ---------- Klang ---------- */
+let ctx,bus;const AHEAD=60;
+function audio(){if(!ctx){ctx=new AudioContext();bus=makeBus(ctx)}return ctx.resume()}
+const at=ms=>ctx.currentTime+Math.max(0,ms-now())/1000;
+const inst={p:null,send(e,ms){this.p?.send(e,at(ms))},stop(){this.p?.stop()},async use(id){await audio();const i=await loadInstrument(id);if(this.p?.inst!==i){this.p?.stop();this.p=new Player(ctx,bus,i)}}};
+const mouseInst={p:null,async use(){await audio();this.p??=new Player(ctx,bus,await loadInstrument('piano'))}};
+const midiOut={port:null,chans:new Set([0]),sounding:new Set(),
+  send(e,ms){if(!this.port)return;this.chans.add(e[1]&15);const k=(e[1]&15)*128+e[2];if(isOn(e))this.sounding.add(k);else if(isOff(e))this.sounding.delete(k);try{this.port.send(bytes(e),ms)}catch{}},
+  stop(){if(!this.port)return;const t=now()+AHEAD+5;try{for(const c of this.chans){this.port.send([0xb0|c,64,0],t);this.port.send([0xb0|c,123,0],t)}for(const k of this.sounding)this.port.send([0x80|k>>7,k&127,0],t)}catch{}this.sounding.clear()}};
+const orig={el:new Audio(),url:null,rec:null,
+  load(r){if(this.rec===r)return;this.el.pause();if(this.url)URL.revokeObjectURL(this.url);this.rec=r;this.url=r?.audio?URL.createObjectURL(r.audio.blob):null;if(this.url)this.el.src=this.url;else this.el.removeAttribute('src')},
+  zero(){return this.rec.audio.offset+(this.rec.audio.shift||0)/1000}};
+// Gewünschter Klang; ohne Originalton in der Aufnahme spielt der Flügel.
+const mode=()=>{const v=$('sound').value;return v==='original'&&!player.rec?.audio?'piano':v};
+const sink=()=>{const m=mode();return m==='off'||m==='original'?null:m.startsWith('out:')?midiOut:inst};
+
+/* ---------- Wiedergabe ---------- */
+const player={rec:null,notes:[],pos:-LEAD,playing:false,speed:1,anchor:0,idx:0,hitIdx:0,timer:0,token:0,
+  at(){return this.playing?this.pos+(now()-this.anchor)*this.speed:this.pos},
+  load(r){this.pause();this.token++;this.rec=r;this.notes=r?toNotes(r.events,r.duration):[];this.pos=-LEAD;orig.load(r);view.reset()},
+  async play(){if(!this.rec||this.playing)return;const t=++this.token,m=mode();
+    try{if(m!=='off'&&m!=='original'&&!m.startsWith('out:'))await inst.use(m)}catch{return toast('Der Klang konnte nicht geladen werden.')}
+    if(t!==this.token||rec.state||this.playing)return;if(this.pos>=this.rec.duration)this.pos=-LEAD;this.start()},
+  start(){const ev=this.rec.events;this.anchor=now();this.playing=true;this.idx=ev.findIndex(e=>e[0]>=this.pos);if(this.idx<0)this.idx=ev.length;
+    this.hitIdx=this.notes.findIndex(n=>n.t>=this.pos);if(this.hitIdx<0)this.hitIdx=this.notes.length;
+    const s=sink();let p=null;for(let i=0;i<this.idx;i++)if(isPedal(ev[i]))p=ev[i];if(p)s?.send(p,now());
+    this.tick();this.timer=setInterval(()=>this.tick(),20);ui()},
+  tick(){const ev=this.rec.events,t=now(),s=sink();
+    while(this.idx<ev.length){const e=ev[this.idx],due=this.anchor+(e[0]-this.pos)/this.speed;if(due>t+AHEAD)break;this.idx++;if(isOn(e)&&due<t-300)continue;s?.send(e,Math.max(t,due))}
+    if(mode()==='original')this.sync();
+    if(this.at()>=this.rec.duration+1500){this.pause();this.pos=this.rec.duration;ui()}},
+  sync(){const el=orig.el,want=orig.zero()+this.at()/1000; // der Ton führt, die Noten folgen
+    if(el.ended||want<0||(el.duration&&want>=el.duration))return;
+    if(el.paused){if(this.starting)return;this.starting=true;el.playbackRate=this.speed;el.preservesPitch=true;el.currentTime=want;const t=this.token;el.play().catch(()=>{}).finally(()=>{this.starting=false;if(!this.playing||t!==this.token)el.pause()});return}
+    if(el.seeking)return;const d=(el.currentTime-want)*1000;if(Math.abs(d)>400)el.currentTime=want;else if(Math.abs(d)>4)this.anchor-=d/this.speed*(Math.abs(d)>60?1:.15)},
+  halt(){this.playing=false;clearInterval(this.timer);orig.el.pause();inst.stop();midiOut.stop()},
+  pause(){this.token++;if(!this.playing)return;this.pos=Math.min(this.at(),this.rec.duration);this.halt();ui()},
+  seek(ms){if(!this.rec)return;const p=this.playing;if(p)this.halt();this.token++;this.pos=Math.max(-LEAD,Math.min(this.rec.duration,ms));view.reset();if(p)this.start()},
+  setSpeed(v){if(this.playing){this.pos=this.at();this.anchor=now()}this.speed=v;orig.el.playbackRate=v}};
+
+/* ---------- Live-Spiel und Aufnahme ---------- */
+const live={notes:[],down:new Map(),pedal:false};
+const rec={state:null,t0:0,events:[],id:null,created:0,timer:0};
+function handle(data,ms,src){
+  const e=[0,...data];if(e[1]>=0xf0||e.length<3)return;const k=src+((e[1]&15)*128+e[2]);
+  if(isOn(e)||isOff(e)){const o=live.down.get(k);if(o){o.end=ms;live.down.delete(k)}}
+  if(isOn(e)){const n={n:e[2],v:e[3],t:ms,end:null};live.down.set(k,n);live.notes.push(n);view.hit(n)}
+  if(isPedal(e))live.pedal=e[3]>=64;
+  if(!rec.state)return;
+  if(rec.state==='armed'){if(!isOn(e))return;
+    rec.state='on';rec.t0=ms;rec.id=crypto.randomUUID();rec.created=Date.now();capture.begin(ms);
+    if(live.pedal)rec.events.push([0,0xb0|(e[1]&15),64,127]);
+    rec.timer=setInterval(()=>save(snapshot(now()-rec.t0)),5000);ui()} // Zwischenstand der Noten, falls etwas abstürzt
+  e[0]=Math.max(0,Math.round((ms-rec.t0)*10)/10);rec.events.push(e)}
+function snapshot(end){const d=new Date(rec.created),ev=rec.events.map(e=>[...e]).sort((a,b)=>a[0]-b[0]),open=new Map();
+  for(const e of ev){const k=(e[1]&15)*128+e[2];if(isOn(e))open.set(k,e);else if(isOff(e))open.delete(k)}
+  for(const e of open.values())ev.push([Math.max(end,e[0]+50),0x80|e[1]&15,e[2],0]);
+  return {id:rec.id,created:rec.created,...finish(ev),name:'Aufnahme '+d.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})+', '+d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}}
+function startRec(){player.load(null);live.notes=[...live.down.values()];rec.state='armed';rec.events=[];hideToast();ui()}
+async function stopRec(){clearInterval(rec.timer);const had=rec.state==='on',r=had?snapshot(now()-rec.t0):null;
+  if(!had){rec.state=null;ui();return toast('Es wurde keine Note gespielt, deshalb gibt es keine Aufnahme.')}
+  rec.state='save';ui();const a=await capture.end();rec.state=null;
+  if(a?.failed)toast('Der Originalton konnte nicht gespeichert werden. Die Noten sind gesichert.');else if(a)r.audio=a;
+  if(r.audio){$('sound').value='original';pref('klang','original')}
+  recordings.unshift(r);player.load(r);ui();await save(r)}
+
+/* ---------- MIDI-Geräte ---------- */
+let midi=null,current=null;
+async function connect(){try{midi=await navigator.requestMIDIAccess()}catch{return toast('Windows stellt gerade kein MIDI bereit. Starte das Programm neu.')}midi.onstatechange=ports;ports()}
+function ports(){
+  const ins=[...midi.inputs.values()].filter(p=>p.state==='connected'),want=ins.find(p=>p.id===current?.id)||ins.find(p=>p.name===pref('eingang'))||ins.find(p=>!/through|loop/i.test(p.name))||ins[0]||null;
+  $('input').replaceChildren(...(ins.length?ins.map(p=>new Option(p.name||'MIDI-Gerät',p.id,false,p===want)):[new Option('Kein Gerät gefunden','')]));$('input').disabled=!ins.length;
+  if(want!==current)use(want);sounds();ui()}
+async function use(p){
+  if(current){current.onmidimessage=null;const t=now();for(const[k,n]of[...live.down])if(k.startsWith('midi')){if(rec.state==='on')rec.events.push([Math.round(t-rec.t0),0x80|+k.slice(4)>>7,n.n,0]);n.end=t;live.down.delete(k)}
+    if(rec.state&&!p)toast('Die Verbindung zum E-Piano ist unterbrochen. Die Aufnahme läuft weiter, sobald es wieder da ist.')}
+  current=p;if(!p)return;p.onmidimessage=m=>handle(m.data,m.timeStamp||now(),'midi');
+  try{await p.open()}catch{toast('„'+p.name+'“ ist belegt. Schließe andere Musikprogramme und starte neu.')}}
+function sounds(){const s=$('sound'),v=s.value||pref('klang')||'original',outs=midi?[...midi.outputs.values()].filter(p=>p.state==='connected'):[];
+  const has=!player.rec||player.rec.audio,o=new Option(has?'Originalton':'Originalton (fehlt)','original');
+  s.replaceChildren(o,...Object.entries(INSTRUMENTS).map(([k,i])=>new Option(i.name,k)),...outs.map(p=>new Option('Über '+p.name,'out:'+p.id)),new Option('Kein Ton','off'));
+  s.value=v;if(!s.value)s.value='original';midiOut.port=outs.find(p=>'out:'+p.id===s.value)||null}
+
+/* ---------- Originalton-Eingang ---------- */
+async function inputs(){const l=await capture.list(),s=$('audioin'),v=capture.device;s.replaceChildren(new Option('Nicht aufnehmen',''),...l.map((d,i)=>new Option(d.label||'Eingang '+(i+1),d.deviceId)));s.value=v}
+async function setInput(id){try{await capture.open(id);pref('toneingang',id)}catch{capture.close();toast('Der Audio-Eingang lässt sich nicht öffnen. Prüfe in den Windows-Einstellungen unter „Datenschutz und Sicherheit“ den Mikrofonzugriff.')}await inputs();ui()}
+capture.onlost=()=>{toast('Der Audio-Eingang wurde getrennt. Ab jetzt werden nur noch die Noten aufgenommen.');ui()};
+
+/* ---------- Aussehen ---------- */
+const view=new Renderer(),cv=$('cv'),g=cv.getContext('2d',{alpha:false});let look=LOOK,lookName='Klassisch',W=0,H=0,D=1;
+try{const s=JSON.parse(pref('aussehen'));if(s?.look){look={...LOOK,...s.look,fx:{...LOOK.fx,...s.look.fx}};lookName=s.name}}catch{}
+view.look=look;
+new ResizeObserver(()=>{const r=cv.getBoundingClientRect();D=devicePixelRatio||1;W=Math.round(r.width*D);H=Math.round(r.height*D);if(W&&H){cv.width=W;cv.height=H;paint(0)}}).observe(cv);
+function setLook(l,name=''){look=view.look=l;lookName=name;pref('aussehen',JSON.stringify({look,name}));lookUi()}
+function lookUi(){
+  for(const el of document.querySelectorAll('[data-k]')){const v=look[el.dataset.k];if(el.type==='checkbox')el.checked=v;else el.value=v}
+  for(const el of document.querySelectorAll('[data-fx]'))el.checked=look.fx[el.dataset.fx];
+  const c=look.colors,show={c1:c!=='rainbow',c2:!['rainbow','single'].includes(c),split:c==='hands',b1:look.bg!=='image',b2:look.bg==='gradient',image:look.bg==='image',dim:look.bg==='image'};
+  for(const el of document.querySelectorAll('[data-if]'))el.hidden=!show[el.dataset.if];
+  const[a,b]={hands:['Rechte Hand','Linke Hand'],velocity:['Leise','Laut'],black:['Weiße Tasten','Schwarze Tasten']}[c]||['Farbe',''];$('c1name').textContent=a;$('c2name').textContent=b;$('b1name').textContent=look.bg==='gradient'?'Oben':'Farbe';
+  for(const b of $('presets').children)b.classList.toggle('sel',b.dataset.name===lookName)}
+function buildLook(){
+  $('look').querySelector('[data-k=split]').replaceChildren(...[48,50,52,53,55,57,59,60,62,64,65,67,69,72].map(n=>new Option(['C','','D','','E','F','','G','','A','','H'][n%12]+(Math.floor(n/12)-1),n)));
+  const N=[[60,0,900],[64,300,1300],[67,900,1700],[61,1300,2200],[65,1500,2600],[70,300,1000]].map(([n,t,end])=>({n,v:85,t,end})).sort((a,b)=>a.t-b.t);
+  for(const name of Object.keys(PRESETS)){const b=document.createElement('button'),c=document.createElement('canvas'),s=document.createElement('span');c.width=176;c.height=84;const r=new Renderer();r.look={...preset(name),split:64};r.size(176,120,[57,72]);const cg=c.getContext('2d');r.hit(N[0]);for(let i=0;i<8;i++)r.draw(cg,{notes:N,t:250,dt:.02});
+    s.textContent=name;b.dataset.name=name;b.append(c,s);b.onclick=()=>setLook(preset(name),name);$('presets').append(b)}
+  $('look').addEventListener('input',e=>{const el=e.target,k=el.dataset.k;if(k){const v=el.type==='checkbox'?el.checked:el.type==='range'||'num'in el.dataset?+el.value:el.value;setLook({...look,[k]:v});if(k==='bg'&&v==='image'&&!view.image)$('imgfile').click()}
+    else if(el.dataset.fx)setLook({...look,fx:{...look.fx,[el.dataset.fx]:el.checked}})});
+  $('pick').onclick=()=>$('imgfile').click();
+  $('imgfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{view.image=await createImageBitmap(f);await store('kv','readwrite',s=>s.put(f,'bild'));setLook({...look,bg:'image'})}catch{toast('Dieses Bild kann nicht gelesen werden.')}};
+  store('kv','readonly',s=>s.get('bild')).then(async f=>{if(f)view.image=await createImageBitmap(f)}).catch(()=>{});lookUi()}
+
+/* ---------- Zeichnen ---------- */
+let lastFrame=now(),dragging=false,range=[21,108],rangeKey;
+function paint(dt){if(!W)return;const key=(player.rec?.id||'')+look.range;if(key!==rangeKey){rangeKey=key;range=rangeOf(player.notes,look.range)}
+  view.size(W,H,range);const held=[...live.down.values()];
+  if(player.rec){const t=player.at();if(player.playing)while(player.hitIdx<player.notes.length&&player.notes[player.hitIdx].t<=t){const n=player.notes[player.hitIdx++];if(t-n.t<300)view.hit(n)}
+    view.draw(g,{notes:player.notes,t,dt,held,running:player.playing||t>0})}
+  else{const t=now();live.notes=live.notes.filter(n=>!n.end||n.end>t-look.seconds*1000-200);view.draw(g,{notes:live.notes,t,dt,rising:true,held})}}
+const fmt=ms=>{const s=Math.floor(Math.max(0,ms)/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+function frame(){const t=now(),dt=Math.min(.05,(t-lastFrame)/1000);lastFrame=t;if(!exporting)paint(dt);let p=live.pedal;
+  if(player.rec){const at=player.at();$('time').textContent=fmt(Math.min(at,player.rec.duration))+' / '+fmt(player.rec.duration);if(!dragging)$('seek').value=at;for(const e of player.rec.events){if(e[0]>at)break;if(isPedal(e))p=e[3]>=64||live.pedal}}
+  else $('time').textContent=rec.state==='on'?fmt(now()-rec.t0):'0:00';
+  $('pedal').classList.toggle('on',p);
+  if($('settings').open&&capture.stream){$('meter').firstChild.style.width=Math.min(100,Math.max(0,(20*Math.log10(capture.level+1e-6)+60)/60*100))+'%';$('metertext').textContent=capture.level>.98?'Zu laut':capture.level<.01?'Kein Signal':'Gut'}
+  requestAnimationFrame(frame)}
+
+/* ---------- Import ---------- */
+function add(name,data){const r={id:crypto.randomUUID(),name,created:Date.now(),...data};recordings.unshift(r);player.load(r);ui();save(r);return r}
+async function importFiles(files){if(rec.state||exporting)return;
+  for(const f of files){const base=f.name.replace(/\.[^.]+$/,'');
+    try{if(/\.midi?$/i.test(f.name))add(base,readMid(await f.arrayBuffer()));
+      else if(/\.(musicxml|xml|mxl)$/i.test(f.name)){const{title,...d}=readMusicXml(await f.arrayBuffer());add(title||base,d)}
+      else if(/\.(pdf|png|jpe?g|tiff?)$/i.test(f.name))await omr(f,base);
+      else toast('„'+f.name+'“ wird nicht unterstützt. Möglich sind MIDI, MusicXML, PDF und Bilder.')}
+    catch(e){console.warn(e);toast('In „'+f.name+'“ wurden keine lesbaren Noten gefunden.')}}}
+async function omr(f,base){const d=$('omr'),missing=!await host.omr.find();
+  $('omrchoose').hidden=$('omrsite').hidden=!missing;$('omrprog').hidden=missing;$('omrcancel').textContent=missing?'Schließen':'Abbrechen';
+  if(missing){$('omrtitle').textContent='Für PDF und Fotos fehlt Audiveris';$('omrtext').textContent='Das kostenlose Programm Audiveris erkennt die Noten auf dem Blatt. Installiere es einmal (Datei mit „windows“ und .msi) und importiere „'+f.name+'“ danach noch einmal.';d.showModal();return}
+  $('omrtitle').textContent='Notenblatt wird gelesen';$('omrtext').textContent='„'+f.name+'“ wird erkannt. Das kann einige Minuten dauern.';d.showModal();
+  let r;try{r=await host.omr.run(f.name,new Uint8Array(await f.arrayBuffer()))}finally{d.close()}
+  if(r.error==='abbruch')return;
+  let n=0;for(const x of r.files||[])try{const{title,...data}=readMusicXml(x.data);add((title||base)+(r.files.length>1?' ('+(n+1)+')':''),data);n++}catch(e){console.warn(e)}
+  toast(n?'Noten erkannt. Prüfe das Ergebnis, denn die Erkennung macht Fehler.':'Auf „'+f.name+'“ wurden keine Noten erkannt. Ein gerader, scharfer Scan mit 300 dpi hilft meistens.')}
+
+/* ---------- Video-Export ---------- */
+let exporting=null;
+function exportSound(){const m=mode();return m==='off'?null:m.startsWith('out:')?(player.rec.audio?'original':'piano'):m}
+function exportInfo(){const s=exportSound(),slow=s==='original'&&player.speed!==1;
+  $('xinfo').textContent='Das Video sieht aus wie die Vorschau und dauert '+fmt((player.rec.duration/(slow?1:player.speed))+4000)+' min. Ton: '+(s==='original'?'Originalton':s?INSTRUMENTS[s].name:'keiner')+'.'+(slow?' Mit Originalton wird immer in 100 % Tempo exportiert.':'')}
+async function runExport(){
+  const r=player.rec,sound=exportSound(),short=+$('xres').value,[a,b]=$('xformat').value.split(':').map(Number),even=x=>Math.round(x/2)*2;
+  const width=even(a>=b?short*a/b:short),height=even(a>=b?short:short*b/a),fps=+$('xfps').value;
+  const file=await host.video.open(r.name.replace(/[\\/:*?"<>|]/g,'-'));if(!file)return;
+  exporting=new AbortController();const pc=$('xprev'),pg=pc.getContext('2d');pc.width=even(360*width/height);pc.height=360;$('expform').hidden=true;$('exprun').hidden=false;const t0=now();
+  try{const used=await exportVideo({rec:r,look:{...look,fx:{...look.fx}},image:view.image,sound,speed:sound==='original'?1:player.speed,width,height,fps,file,signal:exporting.signal,
+      progress(p,text,c){$('xprog').value=p;const left=p>.03?(now()-t0)/p*(1-p):0;$('xtext').textContent=text+(left?', noch etwa '+fmt(left+999)+' min':'');if(c)pg.drawImage(c,0,0,pc.width,pc.height)}});
+    const path=await host.video.finish(file.id);window.lastExport=used;$('exp').close();toast('Video gespeichert.','Im Ordner zeigen',()=>host.show(path))}
+  catch(e){await host.video.cancel(file.id);$('exp').close();if(e.name!=='AbortError'){console.error(e);toast('Der Export ist fehlgeschlagen: '+e.message)}}
+  finally{exporting=null;$('expform').hidden=false;$('exprun').hidden=true;view.reset()}}
+
+/* ---------- Updates ---------- */
+let upd='idle',askedByHand=false;
+host.update.on(s=>{const b=$('update');b.disabled=false;b.classList.remove('new');upd=s.state;
+  if(s.state==='neu'){b.textContent='Update auf '+s.version+' laden';b.classList.add('new')}
+  else if(s.state==='laden'){b.textContent='Update wird geladen, '+s.percent+' %';b.disabled=true}
+  else if(s.state==='fertig'){b.textContent='Neu starten und aktualisieren';b.classList.add('new')}
+  else{b.textContent='Nach Updates suchen';if(askedByHand)toast(s.state==='aktuell'?'Du hast die neueste Version.':'Die Suche nach Updates hat nicht geklappt. Prüfe die Internetverbindung.')}
+  if(s.state!=='laden')askedByHand=false});
+$('update').onclick=()=>{askedByHand=true;if(upd==='neu'){$('update').disabled=true;host.update.load()}else if(upd==='fertig'){if(rec.state||exporting)toast('Beende zuerst die Aufnahme oder den Export.');else host.update.install()}else{$('update').disabled=true;$('update').textContent='Suche läuft';host.update.check()}};
+host.version().then(v=>$('version').textContent='Version '+v);
+
+/* ---------- Oberfläche ---------- */
+let recordings=[],toastTimer;
+function hideToast(){if($('toast').matches(':popover-open'))$('toast').hidePopover()}
+function toast(text,label,fn){const t=$('toast'),b=t.lastElementChild;hideToast();t.firstElementChild.textContent=text;b.textContent=label||'OK';b.onclick=()=>{hideToast();fn?.()};t.showPopover();clearTimeout(toastTimer);toastTimer=setTimeout(hideToast,10000)}
+function hint(a,b){const h=$('hint');h.replaceChildren();if(a){const s=document.createElement('small');s.textContent=b;h.append(a,s)}}
+function ui(){const r=player.rec,busy=!!rec.state;
+  $('rec').textContent=rec.state==='save'?'Wird gespeichert':busy?'Aufnahme beenden':'Aufnehmen';$('rec').classList.toggle('on',busy);$('rec').disabled=rec.state==='save';
+  for(const id of['play','seek','name'])$(id).disabled=!r;for(const id of['import','demo','audioin'])$(id).disabled=busy;
+  $('play').textContent=player.playing?'Pause':'Abspielen';$('midi').hidden=$('video').hidden=!r;$('seek').max=r?Math.ceil(r.duration):1;
+  if(document.activeElement!==$('name')||!r)$('name').value=r?r.name:busy?'Neue Aufnahme':'';
+  $('dot').classList.toggle('ok',!!current);$('devtext').textContent=current?current.name:'Kein E-Piano';
+  $('midihelp').textContent=current?'Verbunden. Gespielte Tasten leuchten auf der Klaviatur auf.':'Schalte das E-Piano ein und verbinde es per USB. Es erscheint dann von selbst.';
+  $('meterrow').hidden=!capture.stream;$('shiftrow').hidden=!r?.audio;if(r?.audio){$('shift').value=r.audio.shift;$('shiftout').textContent=(r.audio.shift>0?'+':'')+r.audio.shift+' ms'}
+  if(rec.state==='armed')hint('Spiel los','Die Aufnahme beginnt mit deiner ersten Note'+(capture.stream?', der Originalton läuft mit.':'.'));
+  else if(r||busy)hint();else if(current)hint('Bereit','Klicke auf „Aufnehmen“ und spiel etwas.');else hint('Verbinde dein E-Piano per USB','Zum Ausprobieren kannst du die Tasten auch mit der Maus spielen.');
+  sounds();$('empty').hidden=recordings.length>0;$('list').hidden=!recordings.length;
+  $('list').replaceChildren(...recordings.map(x=>{const li=document.createElement('li'),o=document.createElement('button'),d=document.createElement('button'),b=document.createElement('b'),s=document.createElement('span'),c=x.events.filter(isOn).length;
+    li.className=x===r?'sel':'';o.className='open';d.className='del';b.textContent=x.name;s.textContent=fmt(x.duration)+' min, '+(c===1?'1 Note':c+' Noten')+(x.audio?', mit Ton':'');o.append(b,s);
+    d.textContent='×';d.setAttribute('aria-label',x.name+' löschen');d.title='Löschen';o.disabled=d.disabled=busy;o.onclick=()=>{player.load(x);ui()};d.onclick=()=>remove(x);li.append(o,d);return li}))}
+function remove(x){const i=recordings.indexOf(x);recordings.splice(i,1);if(player.rec===x)player.load(null);store('recordings','readwrite',s=>s.delete(x.id)).catch(()=>{});ui();
+  toast('„'+x.name+'“ gelöscht.','Rückgängig',()=>{recordings.splice(i,0,x);save(x);ui()})}
+$('rec').onclick=()=>rec.state?stopRec():startRec();
+$('play').onclick=()=>player.playing?player.pause():player.play();
+$('seek').oninput=e=>{dragging=true;player.seek(+e.target.value);dragging=false};
+$('speed').onchange=e=>player.setSpeed(+e.target.value);
+$('sound').onchange=e=>{const p=player.playing,v=e.target.value;player.pause();$('sound').value=v;pref('klang',v);sounds();if(p)player.play();if(v==='original'&&player.rec&&!player.rec.audio)toast('Zu diesem Stück gibt es keinen Originalton, deshalb spielt der Konzertflügel.')};
+$('input').onchange=e=>{const p=midi.inputs.get(e.target.value);pref('eingang',p.name);use(p);ui()};
+$('audioin').onchange=e=>setInput(e.target.value);
+$('shift').oninput=e=>{const r=player.rec;r.audio.shift=+e.target.value;$('shiftout').textContent=(r.audio.shift>0?'+':'')+r.audio.shift+' ms'};$('shift').onchange=()=>save(player.rec);
+$('setbtn').onclick=async()=>{if(!midi)connect();$('settings').showModal();
+  if(!capture.stream)try{(await navigator.mediaDevices.getUserMedia({audio:true})).getTracks().forEach(t=>t.stop())}catch{} // erst danach zeigt Windows die Gerätenamen
+  inputs()};
+$('name').onchange=e=>{const r=player.rec;if(!r)return;r.name=e.target.value.trim()||r.name;e.target.value=r.name;save(r);ui()};
+$('name').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
+$('midi').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([writeMid(player.rec)],{type:'audio/midi'}));a.download=player.rec.name.replace(/[\\/:*?"<>|]/g,'-')+'.mid';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)};
+$('import').onclick=()=>$('file').click();$('file').onchange=e=>{const f=[...e.target.files];e.target.value='';importFiles(f)};
+$('demo').onclick=()=>add('Beispiel: Ode an die Freude',demo());
+$('video').onclick=()=>{player.pause();exportInfo();$('exp').showModal()};$('xgo').onclick=runExport;$('xstop').onclick=()=>exporting?.abort();$('exp').oncancel=e=>{if(exporting)e.preventDefault()};
+$('omrcancel').onclick=()=>{host.omr.cancel();$('omr').close()};$('omr').oncancel=()=>host.omr.cancel();$('omrsite').onclick=()=>host.omr.site();$('omrchoose').onclick=async()=>{if(await host.omr.choose()){$('omr').close();toast('Audiveris ist eingerichtet. Importiere das Notenblatt jetzt noch einmal.')}};
+$('side').onclick=()=>document.body.classList.toggle('wide');
+const toggleLook=()=>{const h=$('look').hidden=!$('look').hidden;$('lookbtn').setAttribute('aria-expanded',!h)};$('lookbtn').onclick=$('lookclose').onclick=toggleLook;
+$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+let ctl;document.onfullscreenchange=()=>{const f=!!document.fullscreenElement;$('full').textContent=f?'Vollbild beenden':'Vollbild';document.body.classList.toggle('full',f)};
+addEventListener('pointermove',()=>{document.body.classList.add('ctl');clearTimeout(ctl);ctl=setTimeout(()=>{if(!$('bar').matches(':hover,:focus-within'))document.body.classList.remove('ctl')},2500)});
+addEventListener('click',e=>{if(e.detail)e.target.closest?.('button')?.blur()});
+addEventListener('change',e=>{if(e.target.matches('select'))e.target.blur()});
+addEventListener('keydown',e=>{if(document.querySelector('dialog[open]')||e.target.matches('button,select,#name,#look input')||e.ctrlKey||e.altKey||e.metaKey)return;
+  if(e.code==='Space'){e.preventDefault();if(e.repeat)return;rec.state?rec.state!=='save'&&stopRec():player.rec&&$('play').onclick()}
+  else if(player.rec&&/^Arrow(Left|Right)$/.test(e.key)){e.preventDefault();player.seek(player.at()+(e.key==='ArrowLeft'?-5000:5000))}});
+addEventListener('beforeunload',e=>{if(rec.state==='on'||rec.state==='save'||exporting)e.preventDefault()});
+let dragDepth=0;addEventListener('dragenter',e=>{e.preventDefault();dragDepth++;$('drop').hidden=false});addEventListener('dragleave',()=>{if(--dragDepth<=0){dragDepth=0;$('drop').hidden=true}});addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();dragDepth=0;$('drop').hidden=true;importFiles([...e.dataTransfer.files])});
+let mouse=null;
+const hitKey=e=>{const x=e.offsetX*D,y=e.offsetY*D-view.y;if(y<0)return null;let f=null;view.keys.forEach((k,n)=>{if(x>=k.x&&x<k.x+k.w&&(k.b?y<view.kh*.63:f===null||!view.keys[f].b))f=n});return f};
+const mouseTo=n=>{if(n===mouse)return;for(const[k,d]of[[mouse,[0x80,mouse,0]],[n,[0x90,n,80]]])if(k!==null){handle(d,now(),'maus');mouseInst.p?.send([0,...d],ctx.currentTime)}mouse=n};
+cv.onpointerdown=async e=>{const n=hitKey(e);if(n===null)return;cv.setPointerCapture(e.pointerId);const ready=mouseInst.p;if(!ready)mouseInst.use().catch(()=>{});mouseTo(n)};
+cv.onpointermove=e=>{if(mouse!==null)mouseTo(hitKey(e)??mouse)};cv.onpointerup=cv.onpointercancel=()=>mouseTo(null);
+
+window.kr={player,capture,rec,live,view,handle,importFiles,orig,inst,get recordings(){return recordings},get look(){return look},setLook,preset,exportVideo}; // für die automatischen Tests
+(async()=>{buildLook();sounds();ui();requestAnimationFrame(frame);
+  try{const l=await store('recordings','readonly',s=>s.getAll());recordings=[...recordings,...l.filter(x=>!recordings.some(r=>r.id===x.id))].sort((a,b)=>b.created-a.created)}catch{toast('Die gespeicherten Aufnahmen konnten nicht gelesen werden.')}
+  ui();connect();const id=pref('toneingang');if(id)setInput(id);host.update.check()})();

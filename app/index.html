@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob:; worker-src 'self' blob:">
+<title>Klavier-Recorder</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="left">
+  <h1>Klavier-Recorder</h1>
+  <button id="rec">Aufnehmen</button>
+  <h2>Aufnahmen und Stücke</h2>
+  <div id="empty"><p>Hier erscheint alles, was du aufnimmst oder importierst.</p><button id="demo">Beispiel laden</button></div>
+  <ul id="list"></ul>
+  <div class="foot"><button id="import">Noten importieren</button><input id="file" type="file" multiple accept=".mid,.midi,.musicxml,.xml,.mxl,.pdf,.png,.jpg,.jpeg,.tif,.tiff" hidden><button id="update">Nach Updates suchen</button><small id="version"></small></div>
+</aside>
+<header>
+  <button id="side" aria-label="Seitenleiste ein- oder ausblenden" title="Seitenleiste ein- oder ausblenden">☰</button>
+  <input id="name" aria-label="Name des Stücks" disabled>
+  <button id="video" hidden>Video exportieren</button><button id="midi" hidden>MIDI speichern</button>
+  <button id="lookbtn" aria-expanded="false">Aussehen</button>
+  <button id="setbtn"><i id="dot"></i><span id="devtext">Kein E-Piano</span></button>
+</header>
+<main id="stage"><canvas id="cv" aria-label="Klaviatur mit Notenbalken"></canvas><div id="hint" role="status"></div></main>
+<aside id="look" hidden>
+  <div class="head"><h2>Aussehen</h2><button id="lookclose" aria-label="Schließen">×</button></div>
+  <div class="scroll">
+    <div id="presets" role="group" aria-label="Vorlagen"></div>
+    <fieldset><legend>Noten</legend>
+      <label>Farben<select data-k="colors"><option value="black">Weiße und schwarze Tasten</option><option value="hands">Rechte und linke Hand</option><option value="single">Eine Farbe</option><option value="velocity">Nach Anschlagstärke</option><option value="rainbow">Jeder Ton eine Farbe</option></select></label>
+      <label data-if="c1"><span id="c1name">Farbe 1</span><input type="color" data-k="c1"></label>
+      <label data-if="c2"><span id="c2name">Farbe 2</span><input type="color" data-k="c2"></label>
+      <label data-if="split">Rechte Hand ab<select data-k="split" data-num></select></label>
+      <label>Form<select data-k="style"><option value="solid">Einfarbig</option><option value="gradient">Verlauf</option><option value="glass">Glas</option><option value="neon">Neonrahmen</option></select></label>
+      <label>Rundung<input type="range" min="0" max=".5" step=".01" data-k="radius"></label>
+      <label>Leuchten<input type="range" min="0" max="1" step=".01" data-k="glow"></label>
+      <label>Sichtbare Zeit<select data-k="seconds" data-num><option value="1.5">1,5 s (schnell)</option><option value="2">2 s</option><option value="3">3 s</option><option value="4">4 s</option><option value="6">6 s (langsam)</option></select></label>
+    </fieldset>
+    <fieldset><legend>Effekte beim Anschlag</legend>
+      <label class="check"><input type="checkbox" data-fx="flare">Lichtblitz</label>
+      <label class="check"><input type="checkbox" data-fx="sparks">Funken</label>
+      <label class="check"><input type="checkbox" data-fx="ring">Wellen</label>
+      <label class="check"><input type="checkbox" data-fx="smoke">Rauch</label>
+      <label class="check"><input type="checkbox" data-fx="beam">Lichtstrahl</label>
+      <label>Stärke<input type="range" min=".1" max="1" step=".01" data-k="amount"></label>
+    </fieldset>
+    <fieldset><legend>Hintergrund</legend>
+      <label>Art<select data-k="bg"><option value="color">Farbe</option><option value="gradient">Farbverlauf</option><option value="image">Eigenes Bild</option></select></label>
+      <label data-if="b1"><span id="b1name">Farbe</span><input type="color" data-k="b1"></label>
+      <label data-if="b2">Unten<input type="color" data-k="b2"></label>
+      <div data-if="image"><button id="pick">Bild auswählen</button><input id="imgfile" type="file" accept="image/*" hidden></div>
+      <label data-if="dim">Abdunkeln<input type="range" min="0" max=".9" step=".01" data-k="dim"></label>
+      <label class="check"><input type="checkbox" data-k="lines">Hilfslinien</label>
+    </fieldset>
+    <fieldset><legend>Tastatur</legend>
+      <label>Ausschnitt<select data-k="range"><option value="all">Alle 88 Tasten</option><option value="played">Nur gespielter Bereich</option></select></label>
+      <label>Leiste<input type="color" data-k="felt"></label>
+    </fieldset>
+  </div>
+</aside>
+<div id="bar">
+  <button id="play" disabled>Abspielen</button>
+  <span id="time">0:00 / 0:00</span>
+  <input id="seek" type="range" min="-2000" max="1" step="1" value="-2000" aria-label="Position" disabled>
+  <span id="pedal">Pedal</span>
+  <label>Tempo<select id="speed"><option value=".25">25 %</option><option value=".5">50 %</option><option value=".75">75 %</option><option value="1" selected>100 %</option><option value="1.25">125 %</option><option value="1.5">150 %</option></select></label>
+  <label>Klang<select id="sound"></select></label>
+  <button id="full">Vollbild</button>
+</div>
+
+<dialog id="settings"><form method="dialog">
+  <h2>E-Piano und Ton</h2>
+  <section><h3>Noten (MIDI)</h3>
+    <label>E-Piano<select id="input"></select></label>
+    <p id="midihelp"></p></section>
+  <section><h3>Originalton deines Klaviers</h3>
+    <p>Wähle den Eingang, an dem der Klavierton ankommt: den USB-Ton des E-Pianos, ein Kabel vom Kopfhörerausgang oder ein Mikrofon. Der Ton wird dann bei jeder Aufnahme mitgeschnitten.</p>
+    <label>Audio-Eingang<select id="audioin"><option value="">Nicht aufnehmen</option></select></label>
+    <div id="meterrow" hidden><span>Pegel</span><div id="meter"><i></i></div><span id="metertext"></span></div>
+    <label id="shiftrow" hidden>Ton verschieben<span class="pair"><input id="shift" type="range" min="-300" max="300" step="5"><output id="shiftout"></output></span></label></section>
+  <div class="actions"><button value="ok" class="main">Fertig</button></div>
+</form></dialog>
+
+<dialog id="exp"><form method="dialog">
+  <h2>Video exportieren</h2>
+  <div id="expform">
+    <label>Format<select id="xformat"><option value="16:9">Querformat 16:9</option><option value="9:16">Hochformat 9:16</option><option value="1:1">Quadrat 1:1</option></select></label>
+    <label>Auflösung<select id="xres"><option value="720">720p</option><option value="1080" selected>1080p (Full HD)</option><option value="1440">1440p</option><option value="2160">2160p (4K)</option></select></label>
+    <label>Bilder pro Sekunde<select id="xfps"><option>30</option><option selected>60</option></select></label>
+    <p id="xinfo"></p>
+    <div class="actions"><button value="cancel">Abbrechen</button><button id="xgo" type="button" class="main">Video speichern</button></div>
+  </div>
+  <div id="exprun" hidden><canvas id="xprev" width="640" height="360"></canvas><progress id="xprog" max="1" value="0"></progress><p id="xtext"></p><div class="actions"><button id="xstop" type="button">Export abbrechen</button></div></div>
+</form></dialog>
+
+<dialog id="omr"><form method="dialog">
+  <h2 id="omrtitle">Notenblatt lesen</h2><p id="omrtext"></p><progress id="omrprog"></progress>
+  <div class="actions"><button id="omrcancel" type="button">Abbrechen</button><button id="omrchoose" type="button">Audiveris auswählen</button><button id="omrsite" type="button" class="main">Audiveris herunterladen</button></div>
+</form></dialog>
+<div id="drop" hidden>Noten hier ablegen</div>
+<div id="toast" role="status" popover="manual"><span></span><button></button></div>
+<script src="dist/app.js"></script>
+</body>
+</html>

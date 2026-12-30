@@ -1,0 +1,68 @@
+{
+  "name": "klavier-recorder",
+  "productName": "Klavier-Recorder",
+  "version": "1.0.0",
+  "description": "Klavierspiel aufnehmen und als fallende Noten ansehen",
+  "author": "BelPrime",
+  "private": true,
+  "main": "src/main.cjs",
+  "scripts": {
+    "build": "node build/build.mjs",
+    "start": "npm run build && electron .",
+    "test": "node --test test/unit.test.mjs",
+    "test:app": "node test/app.test.mjs",
+    "dist": "npm run build && electron-builder --win --publish never"
+  },
+  "build": {
+    "appId": "de.belprime.klavierrecorder",
+    "files": [
+      "src/**",
+      "app/index.html",
+      "app/style.css",
+      "app/dist/**",
+      "!app/dist/*.map",
+      "LIZENZEN.md"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "electronLanguages": [
+      "de",
+      "en-US"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Klavier-Recorder-Setup.${ext}",
+      "shortcutName": "Klavier-Recorder"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "BelPrime",
+      "repo": "klavier-recorder",
+      "releaseType": "release"
+    }
+  },
+  "devDependencies": {
+    "@audio-samples/piano-mp3-velocity12": "^1.0.5",
+    "@audio-samples/piano-mp3-velocity4": "^1.0.5",
+    "@audio-samples/piano-mp3-velocity8": "^1.0.5",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "mediabunny": "^1.66.8",
+    "playwright-core": "^1.66.1",
+    "tonejs-instrument-harp-mp3": "^1.1.1",
+    "tonejs-instrument-organ-mp3": "^1.1.1",
+    "tonejs-instrument-trumpet-mp3": "^1.1.2",
+    "tonejs-instrument-violin-mp3": "^1.1.1"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}
