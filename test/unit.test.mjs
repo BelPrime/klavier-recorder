@@ -4,7 +4,7 @@ import {transcribe} from '../app/js/notation.js';
 import {createRequire} from 'node:module';
 import {rangeOf} from '../app/js/visual.js';
 import {plan} from '../app/js/fingering.js';
-import {Hands} from '../app/js/hands.js';
+import {Hands,F,keyX} from '../app/js/hands.js';
 test('MIDI hin und zurück',()=>{const d=demo(),r=readMid(writeMid(d));assert.deepEqual(toNotes(r.events,0).map(n=>[n.n,n.v,Math.round(n.t),Math.round(n.end),n.track]),toNotes(d.events,0).map(n=>[n.n,n.v,Math.round(n.t),Math.round(n.end),n.track]))});
 test('MIDI mit Tempowechsel und Running Status',()=>{
   const trk=[0,0xff,0x51,3,0x07,0xa1,0x20, 0,0x90,60,64, 96,60,0, 0,0xff,0x51,3,0x0f,0x42,0x40, 0,62,64, 96,62,0, 0,0xff,0x2f,0];
@@ -31,4 +31,12 @@ test('Fingersatz der Grundübungen',()=>{const f=(ns,h,d=250)=>plan(ns.map((n,i)
 test('Kein Finger spielt zwei gehaltene Töne, Hände bleiben endlich',()=>{let x=7;const r=()=>(x=x*16807%2147483647)/2147483647;
   for(let k=0;k<30;k++){const ns=[];let t=0;while(ns.length<150){ns.push({n:30+Math.floor(r()*60),v:80,t,end:t+100+r()*900});if(r()>.5)t+=60+r()*300}plan(ns);
     for(const a of ns){assert([0,1].includes(a.hand));if(a.finger)for(const b of ns)if(a!==b&&b.finger&&a.hand===b.hand&&a.finger===b.finger&&Math.abs(a.t-b.t)<=35&&a.n!==b.n)assert.fail(JSON.stringify([a,b]))}
-    const h=new Hands(ns);for(let q=-500;q<t+2000;q+=97)for(const s of[0,1]){assert(Number.isFinite(h.centre(s,q,n=>n*10,17,s?-1:1)??0));for(const f of h.fingers(s,q))for(const w of f)assert(w.v>=0&&w.v<=1)}}});
+    const h=new Hands(ns);for(let q=-500;q<t+2000;q+=97)for(const s of[0,1]){const a=h.at(s,q,6);if(a)bones(a)}}});
+// Jedes Glied behält seine Länge; bei Fingern zählt die Höhe mit
+const bones=a=>a.fingers.forEach((f,i)=>f.j.slice(1).forEach((p,k)=>{const d=Math.hypot(...p.map((v,c)=>v-f.j[k][c]));assert(Math.abs(d-F[i].l[k])<1e-6,`Finger ${i+1} Glied ${k+1}: ${d}`)}));
+// Bei Oktavsprüngen muss die Hand eher los, um rechtzeitig anzukommen.
+test('Finger bleiben gleich lang, treffen ihre Tasten und springen nicht',()=>{const mk=(c,d)=>plan(c.flatMap((ns,i)=>ns.map(n=>({n,v:80,t:i*d,end:i*d+d*.9,track:0}))).concat({n:20,v:1,t:1e6,end:1e6+9,track:1}));
+  const scale=[60,62,64,65,67,69,71,72,74,76,77,79,81,83,84],sets={Läufe:[[...scale,...scale.toReversed()].map(n=>[n]),150],schwarz:[[61,63,66,68,70,73,75,78,80,82].map(n=>[n]),200],Oktaven:[[60,62,64,61,66,72].map(n=>[n,n+12]),350],Akkorde:[[[60,64,67],[60,65,69],[62,65,71],[59,62,67,71]],500]};
+  for(const[name,[c,d]]of Object.entries(sets)){const ns=mk(c,d),h=new Hands(ns);let miss=0,last=null,vmax=0,early=0;for(const n of ns.slice(0,-1)){const a=h.at(0,n.t+15,6),f=a.fingers[n.finger-1],p=a.pose,[x,y]=f.j[3];const X=p.x+Math.cos(p.a)*x-Math.sin(p.a)*y;miss=Math.max(miss,Math.abs(X-keyX(n.n)));if(!h.at(0,n.t+d*(name==='Oktaven'?.45:.6),6).fingers[n.finger-1].down)early++}
+    for(let t=-300;t<c.length*d+400;t+=8){const a=h.at(0,t,6);bones(a);const tips=a.fingers.map(f=>{const[x,y]=f.j[3],p=a.pose;return[p.x+Math.cos(p.a)*x-Math.sin(p.a)*y,p.y+Math.sin(p.a)*x+Math.cos(p.a)*y]});if(last)tips.forEach((p,i)=>vmax=Math.max(vmax,Math.hypot(p[0]-last[i][0],p[1]-last[i][1])));last=tips}
+    if(process.env.ZEIGEN)console.log(name,'daneben',miss.toFixed(2),'Schritt',vmax.toFixed(2),'zu früh los',early,'von',ns.length-1);assert(early<=ns.length*.1,name+' lässt zu früh los '+early);assert(miss<.35,name+' daneben '+miss);assert(vmax<1.5,name+' springt '+vmax)}});

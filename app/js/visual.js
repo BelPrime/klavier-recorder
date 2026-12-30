@@ -24,7 +24,7 @@ export class Renderer{
   rnd(){this.seed=this.seed*16807%2147483647;return this.seed/2147483647}
   size(w,h,range){const hands=this.look.hands,k=w+'/'+h+'/'+range+hands;if(k===this.sized)return;this.sized=k;this.w=w;this.h=h;this.u=Math.min(w/1160,h/800);
     let[lo,hi]=range;const whites=[];for(let n=lo;n<=hi;n++)if(!isBlack(n))whites.push(n);
-    const kw=w/whites.length;this.kh=Math.max(h*.08,Math.min(kw*6.2,h*.26));this.pad=hands?Math.min(kw*4.4,h*.13):0;this.y=h-this.kh-this.pad;this.top=0;this.keys=[];this.lo=lo;this.hi=hi;let x=0;
+    const kw=w/whites.length;this.kh=Math.max(h*.08,Math.min(kw*6.2,h*.26));this.pad=hands?Math.min(kw*4.8,h*.16):0;this.y=h-this.kh-this.pad;this.top=0;this.keys=[];this.lo=lo;this.hi=hi;let x=0;
     for(let n=lo;n<=hi;n++)if(isBlack(n))this.keys[n]={x:x-kw*.29,w:kw*.58,b:true};else{this.keys[n]={x,w:kw,b:false};x+=kw}}
   color(n){const l=this.look,a=hex(l.c1),b=hex(l.c2);switch(l.colors){
     case'single':return a;case'rainbow':return RAIN[n.n%12];case'velocity':return mix(a,b,Math.max(0,Math.min(1,(n.v-25)/90)));
