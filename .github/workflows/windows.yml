@@ -34,7 +34,7 @@ jobs:
         run: gh release create "v${{ steps.v.outputs.version }}" dist/Klavier-Recorder-Setup.exe dist/Klavier-Recorder-Setup.exe.blockmap dist/latest.yml --target "$GITHUB_SHA" --title "Klavier-Recorder ${{ steps.v.outputs.version }}" --notes "Lade **Klavier-Recorder-Setup.exe** herunter und öffne sie. Wer das Programm schon hat, klickt darin auf „Nach Updates suchen“."
   update-testen: # installiert eine ältere Version und aktualisiert sie über den Knopf
     needs: bauen
-    if: needs.bauen.outputs.neu == 'ja'
+    if: needs.bauen.outputs.neu == 'ja' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -44,4 +44,5 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx electron-builder --win --publish never -c.extraMetadata.version=0.0.1
+        shell: bash # PowerShell zerlegt den Parameter am Punkt
       - run: node test/update.test.mjs ${{ needs.bauen.outputs.version }}
